@@ -61,8 +61,11 @@ sounds when the forecast for 6 or 12 hours ahead reaches the town's flood level.
 On a bad day (`research/stress.py`): with readings one hour late, Encantado and Estrela each miss one flood. With
 Muçum's gauge dead, Encantado loses about two hours of warning. With no rain readings, Muçum misses one of six.
 
-**Known failure:** on 2023-09-04, twelve hours before the peak of 21.79 m in Muçum, the forecast was 11 to 13 m. Six
-hours before it was 21 m. That flood killed people, so 12 hours cannot be promised there.
+**Known failure:** 2023-09-04 in Muçum. At 08:00 the river was at 6.23 m, below alert, and the forecast for 20:00
+was 11 to 13 m. At 20:00 it was at 21.79 m and still rising when the gauge went silent; the manual reading has
+26.11 m. It rose 10.7 m in six hours, the fastest rise in the hourly record. That flood killed people, so 12 hours
+cannot be promised there. The 14 de Julho dam went from 715 m³/s at 07:00 to 3,323 at 10:00 and 15,114 at 22:00, and
+rain at the headwaters was strong all night: both are the places to look for earlier signs.
 
 **To fix:** the high side of the forecast sometimes falls below the middle; peaks lost by the gauges are not in the
 score; the same years were used to compare the sources, so real results may be a little worse.
