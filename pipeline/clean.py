@@ -8,7 +8,7 @@ from pathlib import Path
 
 import polars as pl
 
-from pipeline.gauges import CAI, RAW, TAQUARI
+from pipeline.gauges import RAW
 
 HOURLY = Path("data/hourly.parquet")
 BELOW, ABOVE = 1000, 3500  # cm from the gauge's usual level; each gauge has its own zero
@@ -41,10 +41,9 @@ def clean(readings: pl.DataFrame) -> pl.DataFrame:
 
 def main() -> None:
     frames = []
-    for code in [*TAQUARI, *CAI]:
-        files = sorted(RAW.glob(f"{code}-*.parquet"))
-        readings = pl.concat([pl.read_parquet(file) for file in files]) if files else None
-        if readings is not None and readings.height:
+    for code in sorted({file.name[:8] for file in RAW.glob("*.parquet")}):
+        readings = pl.concat([pl.read_parquet(file) for file in RAW.glob(f"{code}-*.parquet")])
+        if readings.height:
             frames.append(clean(readings).select(pl.lit(code).alias("code"), "at", "level", "truth", "rain"))
     pl.concat(frames).write_parquet(HOURLY)
 
