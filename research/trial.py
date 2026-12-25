@@ -59,6 +59,13 @@ def table(code: str) -> tuple[pl.DataFrame, dict[str, list[str]]]:
     day = pl.col("at").dt.ordinal_day() * 2 * np.pi / 365.25
     groups["season"] = [day.sin().alias("sin"), day.cos().alias("cos")]
     groups["silence"] = [pl.col(f"level{g}").is_null().cast(pl.Float64).rolling_sum(6).alias(f"silent{g}") for g in above]
+    # A river that rises faster each hour: what the last three hours would become at the same growth.
+    groups["speeding up"] = []
+    for gauge in [code, *above]:
+        now = pl.col(f"level{gauge}").forward_fill(2)
+        last, before = now - now.shift(3), now.shift(3) - now.shift(6)
+        growth = pl.when(last > 15).then((last / before.clip(10)).clip(0, 5)).when(last.is_not_null()).then(0.0)
+        groups["speeding up"] += [growth.alias(f"growth{gauge}"), (growth * last).alias(f"next{gauge}")]
     if valley == "taquari":
         dams = pl.read_parquet("data/dams.parquet")
         groups["dams"] = []
@@ -68,6 +75,8 @@ def table(code: str) -> tuple[pl.DataFrame, dict[str, list[str]]]:
             grid = grid.join(part.unique("at"), on="at", how="left")
             now = pl.col(f"dam{i}").forward_fill(2)
             groups["dams"] += [now.alias(f"flow{i}"), (now - now.shift(3)).alias(f"flow{i}_3")]
+            groups["dams speeding up"] = groups.get("dams speeding up", []) + [
+                (now.clip(50).log() - now.shift(3).clip(50).log()).alias(f"burst{i}")]
     index = [line.split() for line in open("data/oni.txt").read().splitlines()[1:] if line.strip()]
     middle = {s: m for m, s in enumerate(["DJF", "JFM", "FMA", "MAM", "AMJ", "MJJ", "JJA", "JAS", "ASO", "SON", "OND", "NDJ"], 1)}
     # The three-month mean is known two months after its middle month.
