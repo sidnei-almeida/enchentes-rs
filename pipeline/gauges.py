@@ -2,16 +2,19 @@
 
 Every 15 minutes, one file per gauge and year in data/raw. Finished years are
 downloaded once. The service refuses many requests at a time, so only two run.
+Each gauge is read from this year backwards, until two years in a row are empty.
 """
 import sys
 import time
 import urllib.request
 import xml.etree.ElementTree as ET
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date
 from pathlib import Path
 
 import polars as pl
+
+from pipeline.stations import STATIONS
 
 SERVICE = "http://telemetriaws1.ana.gov.br/ServiceANA.asmx/DadosHidrometeorologicos"
 RAW = Path("data/raw")
@@ -45,7 +48,7 @@ def fetch(code: str, first: date, last: date) -> pl.DataFrame:
             if attempt == 5:
                 raise
             time.sleep(2 * 2**attempt)
-    number = lambda row, tag: float(text) if (text := (row.findtext(tag) or "").strip()) else None  # noqa: E731
+    number = lambda row, tag: float(text) if (text := (row.findtext(tag) or "").strip()) else None
     rows = [
         {"at": row.findtext("DataHora").strip(), "level": number(row, "Nivel"),
          "flow": number(row, "Vazao"), "rain": number(row, "Chuva")}
@@ -54,29 +57,39 @@ def fetch(code: str, first: date, last: date) -> pl.DataFrame:
     return pl.DataFrame(rows, schema=SCHEMA).with_columns(pl.col("at").str.to_datetime("%Y-%m-%d %H:%M:%S")).sort("at")
 
 
-def save(job: tuple[str, int]) -> str:
-    code, year = job
-    path = RAW / f"{code}-{year}.parquet"
-    today = date.today()
-    if path.exists() and year < today.year:
-        return ""
-    frame = fetch(code, date(year, 1, 1), min(date(year, 12, 31), today))
-    frame.write_parquet(path)
-    return f"{code} {year}: {frame.height}"
+def save(code: str) -> int:
+    """Brings one gauge up to date and returns how many readings were new."""
+    today, new, empty = date.today(), 0, 0
+    for year in range(today.year, FIRST_YEAR - 1, -1):
+        path = RAW / f"{code}-{year}.parquet"
+        if path.exists() and year < today.year:
+            height = pl.scan_parquet(path).select(pl.len()).collect().item()
+        else:
+            frame = fetch(code, date(year, 1, 1), min(date(year, 12, 31), today))
+            frame.write_parquet(path)
+            height = frame.height
+            new += height
+        empty = 0 if height else empty + 1
+        if empty == 2:
+            break
+    return new
 
 
 def main() -> None:
     RAW.mkdir(parents=True, exist_ok=True)
-    codes = sys.argv[1:] or [*TAQUARI, *CAI]
-    jobs = [(code, year) for code in codes for year in range(FIRST_YEAR, date.today().year + 1)]
-    failed = []
+    # The two valleys tested first come first, so work on them does not wait for the rest.
+    first = [*TAQUARI, *CAI]
+    codes = sys.argv[1:] or first + [c for c in pl.read_parquet(STATIONS)["code"] if c not in first]
+    failed = 0
     with ThreadPoolExecutor(2) as pool:
-        for job, future in [(job, pool.submit(save, job)) for job in jobs]:
+        jobs = {pool.submit(save, code): code for code in codes}
+        for done, job in enumerate(as_completed(jobs), 1):
             try:
-                future.result()
+                print(f"{done}/{len(codes)} {jobs[job]}: {job.result()}", flush=True)
             except (OSError, ET.ParseError) as error:
-                failed.append(f"{job}: {error}")
-    print(f"{len(jobs) - len(failed)} of {len(jobs)} files ready", *failed, sep="\n")
+                failed += 1
+                print(f"{done}/{len(codes)} {jobs[job]}: FAILED {error}", flush=True)
+    print(f"finished, {failed} failed")
 
 
 if __name__ == "__main__":
