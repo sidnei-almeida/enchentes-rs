@@ -3,7 +3,13 @@ name = "enchentes-rs"
 version = "0.1.0"
 description = "River level forecasts and flood risk for the Taquari and Caí valleys, from open data."
 requires-python = ">=3.12"
-dependencies = ["polars>=1.35", "numpy>=2.3", "scikit-learn>=1.7"]
+dependencies = [
+    "polars>=1.35",
+    "numpy>=2.3",
+    "scikit-learn>=1.7",
+    "eccodes>=2.51.0",
+    "pyshp>=3.2.0",
+]
 
 [dependency-groups]
 dev = ["pytest>=8.4", "ruff>=0.14"]

@@ -66,7 +66,9 @@ def save(code: str) -> int:
             height = pl.scan_parquet(path).select(pl.len()).collect().item()
         else:
             frame = fetch(code, date(year, 1, 1), min(date(year, 12, 31), today))
-            frame.write_parquet(path)
+            # Written aside and then renamed, so a stopped download never leaves half a file.
+            frame.write_parquet(path.with_suffix(".part"))
+            path.with_suffix(".part").rename(path)
             height = frame.height
             new += height
         empty = 0 if height else empty + 1
@@ -77,9 +79,9 @@ def save(code: str) -> int:
 
 def main() -> None:
     RAW.mkdir(parents=True, exist_ok=True)
-    # The two valleys tested first come first, so work on them does not wait for the rest.
-    first = [*TAQUARI, *CAI]
-    codes = sys.argv[1:] or first + [c for c in pl.read_parquet(STATIONS)["code"] if c not in first]
+    # The valleys tested first come first (86 Taquari-Antas, 87 Caí and Guaíba), so work on them does not wait.
+    everything = {*TAQUARI, *CAI, *pl.read_parquet(STATIONS)["code"]}
+    codes = sys.argv[1:] or sorted(everything, key=lambda code: (code[:2] not in ("86", "87"), code))
     failed = 0
     with ThreadPoolExecutor(2) as pool:
         jobs = {pool.submit(save, code): code for code in codes}
