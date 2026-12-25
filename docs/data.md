@@ -56,6 +56,7 @@ sounds when the forecast for 6 or 12 hours ahead reaches the town's flood level.
 | Measured rain | Second largest. Error 12 h ahead falls by 13% to 29% |
 | Rain forecast | Tested on 2025 and 2026 only: helps São Sebastião do Caí, almost nothing in Encantado and Estrela |
 | Dams | Slightly better in Encantado; worse 12 h ahead in Muçum and Estrela |
+| River speeding up | Small gain 6 h ahead in most towns. At noon of 2023-09-04 in Muçum, the 18:00 forecast went from 15.7 to 17.1 m, and to 17.9 m with the dams (19.9 m came). At 08:00 it changed nothing |
 | Wet soil, season, El Niño, silent-gauge count | No real change this close to the flood |
 
 On a bad day (`research/stress.py`): with readings one hour late, Encantado and Estrela each miss one flood. With
