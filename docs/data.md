@@ -19,7 +19,7 @@ Checked on 2026-12-25. Scope: the whole of Rio Grande do Sul; Taquari and Caí a
 | ANA manual readings, daily, from 1940 | Lost peaks and rare floods. Checked by hand before use |
 | NOAA El Niño index | How likely floods are in the season, not in the next hours |
 | SGB flood outlines, every 50 cm (São Sebastião do Caí, Montenegro) with Census 2022 addresses | Homes, schools and health units reached at each level |
-| Atlas Digital de Desastres | People affected by past floods. Download still to be tested |
+| Atlas Digital de Desastres, 1991 to 2025 | 10,091 records in the state. People out of their homes follow the river level; "affected" often repeats the whole town and is not used |
 | Census tracts, sea level at Rio Grande, GOES-19 rain rate | Vulnerability, wind and tide at the lagoon, storms in progress. Open, not tested in a model |
 
 ## Traps
@@ -37,19 +37,35 @@ Checked on 2026-12-25. Scope: the whole of Rio Grande do Sul; Taquari and Caí a
 - The manual record of 29.29 m in Muçum (1990-04-29) is above May 2024 and is not confirmed.
 - The service refuses many requests at a time. Refused is not the same as silent.
 
-## First test
+## What helps and what does not
 
-Share of the hours, before the river passed the flood level, in which the forecast said it would.
-Trained on earlier years only, tested on 2022 to 2026. False alarms are not measured yet.
+`research/trial.py`: each year from 2021 to 2026 is forecast by a model that only saw the years before it. An alarm
+sounds when the forecast for 6 or 12 hours ahead reaches the town's flood level. "Caught" means at least 3 hours before.
 
-| Town | 6 h before | 12 h before |
-|:--|:--:|:--:|
-| São Sebastião do Caí | 91% | 76% |
-| Encantado | 93% | 67% |
-| Estrela | 58% | 53% |
+| Town | Floods caught | Usual warning | False alarms in six years |
+|:--|:--:|:--:|:--:|
+| Muçum | 6 of 6 | 8 h | 2 |
+| Encantado | 11 of 11 | 9 h | 3 |
+| Estrela and Lajeado (from 2022) | 9 of 9 | 10 h | 0 |
+| São Sebastião do Caí | 17 of 18 | 10 h | 7, five of them within 1 m |
+| Montenegro | 17 of 17 | 12 h | 1 |
 
-Upstream levels and measured rain help most. Dams help a little in Encantado. Rain of the last 30 days, as a
-stand-in for wet soil, did not help. Every version predicts less than what comes when the river rises fast.
+| Source | Effect |
+|:--|:--|
+| River upstream | Largest gain in every town |
+| Measured rain | Second largest. Error 12 h ahead falls by 13% to 29% |
+| Rain forecast | Tested on 2025 and 2026 only: helps São Sebastião do Caí, almost nothing in Encantado and Estrela |
+| Dams | Slightly better in Encantado; worse 12 h ahead in Muçum and Estrela |
+| Wet soil, season, El Niño, silent-gauge count | No real change this close to the flood |
+
+On a bad day (`research/stress.py`): with readings one hour late, Encantado and Estrela each miss one flood. With
+Muçum's gauge dead, Encantado loses about two hours of warning. With no rain readings, Muçum misses one of six.
+
+**Known failure:** on 2023-09-04, twelve hours before the peak of 21.79 m in Muçum, the forecast was 11 to 13 m. Six
+hours before it was 21 m. That flood killed people, so 12 hours cannot be promised there.
+
+**To fix:** the high side of the forecast sometimes falls below the middle; peaks lost by the gauges are not in the
+score; the same years were used to compare the sources, so real results may be a little worse.
 
 ## El Niño, from the manual readings since 1950
 
