@@ -7,6 +7,7 @@ Run: python -m research.trial <gauge> [first year] [source ...]
 """
 import os
 import sys
+from datetime import datetime
 
 import numpy as np
 import polars as pl
@@ -28,13 +29,14 @@ TOWNS = {
 }
 HOURS = tuple(int(h) for h in os.environ.get("HOURS", "6 12").split())  # the official forecast speaks of 4, 6 and 10: see research/official.py
 YEARS = range(2021, 2027)
+LAST = datetime(2026, 12, 25)  # the last hour of the table; the live forecast moves it (pipeline/live.py)
 
 
 def table(code: str) -> tuple[pl.DataFrame, dict[str, list[str]]]:
     """One row an hour with what was known then, and the columns that each source brings."""
     _, above, rain, valley = TOWNS[code]
     hourly = pl.read_parquet("data/hourly.parquet")
-    grid = pl.DataFrame({"at": pl.datetime_range(pl.datetime(2018, 6, 1), pl.datetime(2026, 12, 25), "1h", eager=True)})
+    grid = pl.DataFrame({"at": pl.datetime_range(pl.datetime(2018, 6, 1), LAST, "1h", eager=True)})
 
     def join(frame: pl.DataFrame, gauge: str, column: str) -> pl.DataFrame:
         part = hourly.filter(code=gauge).select("at", pl.col(column).alias(f"{column}{gauge}"))

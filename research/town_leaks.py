@@ -15,15 +15,22 @@ repo, world, T = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), np.da
 
 
 def inputs(place: Path, code: str, year: int) -> tuple[np.ndarray, list[str]]:
+    from research.blind import last_seen, silence
     from research.hybrid import Town
 
     os.chdir(place)
     town = Town(code)
     told, river = [town.physical(year, h) for h in (6, 12)], [town.flood(year, h)[0] for h in (6, 12)]
     x = np.column_stack([town.x, *told, town.coming, *river])
+    # What research/blind.py reads: the physical model that never hears the gauge, and the last level seen.
+    blind = np.column_stack([town.river[f"past|{year}|blind_{w}{e}"] for w in ("h6", "h12", "top") for e in ("", "f", "m", "k")])
+    alone, rise = town.river[f"past|{year}|now"].astype(float), town.x[:, town.columns.index(f"rise{code}_3")]
+    known = np.hstack([last_seen(town.now, rise, alone, silent) for silent in (np.full(len(alone), 6), silence(town.now))])
+    x = np.hstack([x, blind, np.nan_to_num(known, nan=-1)])
     k = int(np.flatnonzero(town.data["at"].to_numpy().astype("datetime64[h]") == T)[0])
     names = town.columns + [f"physical {i}" for i in range(10)] + ["coming 6", "coming 12", "coming 24"]
-    return x[k - 167:k + 1], names + [f"river {i}" for i in range(x.shape[1] - len(names))]
+    names += [f"river {i}" for i in range(river[0].shape[1] * 2)]
+    return x[k - 167:k + 1], names + [f"blind {i}" for i in range(x.shape[1] - len(names))]
 
 
 def main() -> None:

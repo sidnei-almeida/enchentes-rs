@@ -1,0 +1,7 @@
+exam,level,floods,warned_3h_or_more,median_hours,false_warnings,false_per_town_year,nobody_can_judge
+as before,alarm,66,62,11.0,9,0.31,2
+as before,attention,66,62,12.0,24,0.83,5
+"sees, every reading",alarm,75,63,11.0,9,0.31,1
+"sees, every reading",attention,75,63,12.0,24,0.83,4
+never silent,alarm,75,71,11.0,10,0.34,10
+never silent,attention,75,71,13.0,26,0.9,22

@@ -231,9 +231,31 @@ Same town, same hour of the readings, same hours ahead, 832 forecasts in 42 stor
 - First warning that the flood level would be passed, in the 60 floods with a bulletin: 5 h before in the bulletins (50 floods), 11 h in our alarm (57 floods). The survey was first twice in Estrela in 2022, twice in São Sebastião do Caí (2024-05-11, 2026-07-29) and twice in Montenegro (2023-07-09, 2026-07-29).
 - What favours us: the survey works live, publishes only when the river is already high, and takes a median of 98 minutes from the readings to the bulletin. Ours is an exam done afterwards.
 
-The bulletins also hold 195 readings, taken by people on the spot, of hours in which our series is silent: Muçum at 2332 cm in September 2023, Encantado and Estrela in October 2023 and May 2024, the Caí at 1745 cm in May 2024. They are not used yet.
+The bulletins also hold readings of hours in which our series is silent: 122 measured by a gauge or by an observer. (An earlier version of this page said 195 and quoted Muçum at 2332 cm. It was wrong: where the gauge was silent the reader took the flood level written in the next column, and that 2332 is marked in the bulletin as an estimate. Estimates are left out now.)
 
 The 4 and 10 hour models were never used to choose anything: they are the recipe chosen at 6 and 12 hours. Running again changed the 6 and 12 hour forecasts by more than 1 cm in up to 3% of the hours (21 cm at most, in Estrela), because a thousandth of a centimetre in an input can send a tree the other way; no count of floods changed.
+
+## When the gauge of the town goes silent
+
+It happens in the floods. Without the reading the model had nothing to say, and nine floods of the test years were not even counted, because only the bulletins of the survey have them. `research/blind.py` is a model for that hour: the other gauges, the rain and the physical model go on, and of the town it knows the last level seen and how long ago. It learns on hours whose gauge was well, as if it had been silent for a time drawn by lot. The readings of the bulletins never enter the training.
+
+First exam, gauge switched off on purpose, alarm level, the same 66 floods:
+
+| Gauge silent for | Error now, high water | 6 h ahead, rising | 12 h ahead, rising | Floods 3 h or more before | False a town a year |
+|---|---|---|---|---|---|
+| speaks | - | 44 cm | 72 cm | 62 | 0.31 |
+| 3 h | 39 cm | 82 cm | 94 cm | 56 | 0.31 |
+| 12 h | 48 cm | 90 cm | 99 cm | 55 | 0.21 |
+| 24 h | 56 cm | 91 cm | 100 cm | 55 | 0.14 |
+| for good | 71 cm | 95 cm | 101 cm | 53 | 0.28 |
+
+Second exam, the real silences, judged by the 122 readings of the bulletins: half of the estimates of the level at that moment within 43 cm, mean error 85 cm; 6 hours before, 34 and 72 cm.
+
+With the river completed by the bulletins the test years have 75 floods (`research/whole.py`). The model that needs the gauge warns 63 of them; the two together warn 71, with 0.34 false alarms a town a year instead of 0.31. The nine floods that only the bulletins have were all warned, 9 to 22 hours before. Ten warnings fell in hours that nobody measured and cannot be judged; they are counted apart, not as right.
+
+Weak places: Estrela without its gauge (8 to 10 of 16), and the top of the great floods is said too low.
+
+**A gauge that went mad.** Costa do Rio Cadeia read 494, 118, 1092 and 999 cm within hours in July 2024, after the flood of May, and the Caí model believed it. Found because the blind model gave alarms in a calm week. `mad` in `pipeline/clean.py` silences a gauge that swings a metre up and down three times in two days, unless it always does, which is a dam at work. In the gauges the towns read it silences 45 hours in eight years.
 
 ## Is it overfitting?
 

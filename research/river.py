@@ -27,7 +27,7 @@ def next_hours(rain: np.ndarray, asked: np.ndarray) -> np.ndarray:
     return longer[asked[:, None] + 1 + np.arange(AHEAD)]
 
 
-def one(job: tuple[str, int]) -> tuple[int, dict[str, np.ndarray], float]:
+def one(job: tuple[str, int], keep: dict | None = None) -> tuple[int, dict[str, np.ndarray], float]:
     code, test_year = job
     data, land = load(code)
     level, year = data["truth"].to_numpy().astype(float), data["at"].dt.year().to_numpy()
@@ -46,11 +46,14 @@ def one(job: tuple[str, int]) -> tuple[int, dict[str, np.ndarray], float]:
     fallen, out = np.nan_to_num(land.gauges) @ land.area / land.area.sum(), {"p": p}
     rains = {"": np.zeros((len(asked), AHEAD)), "f": next_hours(land.coming, asked), "t": None}
     middle = CENTRE[code]
-    rains["m"], rains["k"] = likely(fallen, land.coming, day_before(data["at"]), beside(data["at"], *middle), year, test_year, asked)
+    rains["m"], rains["k"] = likely(fallen, land.coming, day_before(data["at"]), beside(data["at"], *middle), year, test_year, asked, keep)
     for end, after in rains.items():
         runs = [river.run(one, seen, asked, after) for one in p]
         said = np.mean([curve.to_level(ahead) for _, ahead in runs], 0)
         out |= {f"h{h}{end}": said[:, h - 1] for h in HOURS} | {f"top{end}": said.max(1)}
+        if end != "t":  # as if the gauge of the town had never spoken: see research/blind.py
+            alone = np.mean([curve.to_level(river.run(one, np.zeros(len(level)), asked, after)[1]) for one in p], 0)
+            out |= {f"blind_h{h}{end}": alone[:, h - 1] for h in HOURS} | {f"blind_top{end}": alone.max(1)}
     out["now"] = np.mean([curve.to_level(alone[asked]) for alone, _ in runs], 0)
     full = {k: np.full(len(level), np.nan, np.float32) for k in out if k != "p"}
     for k, values in full.items():

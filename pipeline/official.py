@@ -3,7 +3,7 @@
 The survey keeps every bulletin of the Taquari and Caí warning systems, zipped by month, in its public repository
 (rigeo.sgb.gov.br). They say the level of each town 4, 6 or 10 hours ahead. Writes data/official.parquet, one line
 per town and bulletin: the hour of the readings used, when the file was made, how far ahead, the level at that hour
-and the level forecast, in cm. Needs pdftotext (poppler). Run: python -m pipeline.official
+and who read it, and the level forecast, in cm. Needs pdftotext (poppler). Run: python -m pipeline.official
 """
 import io
 import json
@@ -23,13 +23,13 @@ import polars as pl
 API = "https://rigeo.sgb.gov.br/server/api"
 KEPT = Path("data/official")
 TITLE = re.compile(r"Operação do sistema de alerta hidrológico da bacia do rio (Taquari|Caí) (20\d\d)", re.IGNORECASE)
-# The name of each town in the sentences, and of its gauge in the table.
+# The name of each town in the sentences, of its gauge in the table, and of the place written before the numbers.
 TOWNS = {
-    "86510000": ("Taquari", "Muçum", r"Muçum\b"),
-    "86720000": ("Taquari", "Encantado", r"Encantado\b"),
-    "86879300": ("Taquari", "Estrela", r"Estrela\b"),
-    "87170000": ("Caí", "São Sebastião do Caí", r"Barca do Ca"),
-    "87270000": ("Caí", "Montenegro", r"(Passo Montenegro|Régua do Cais)"),
+    "86510000": ("Taquari", "Muçum", r"Muçum\b", "Muçum"),
+    "86720000": ("Taquari", "Encantado", r"Encantado\b", "Encantado"),
+    "86879300": ("Taquari", "Estrela", r"Estrela\b", "(?:Estrela|Lajeado)"),
+    "87170000": ("Caí", "São Sebastião do Caí", r"Barca do Ca", "São Sebastião do Caí"),
+    "87270000": ("Caí", "Montenegro", r"(?:Passo Montenegro|Régua do Cais)", "(?:Montenegro|Capela de Santana)"),
 }
 
 
@@ -106,18 +106,23 @@ def read(file: Path) -> list[dict]:
     flat, river = re.sub(r"\s+", " ", text), file.parent.name.split("-")[0]
     at, rows = hour(file.stem, flat), []
     made = re.search(r"-(20\d{6}) - (\d{6})", file.stem)
-    for code, (mine, town, gauge) in TOWNS.items():
+    # Marks beside a level: what each one means is written under the table, and it changed over the years.
+    legend = dict(re.findall(r"(?<![*+])(\*{1,3}|\+) ?(Valor (?:informado|[Ee]stimado))", flat))
+    for code, (mine, town, gauge, place) in TOWNS.items():
         if mine != river:
             continue
         line = next((" ".join(row.split()) for row in text.splitlines() if re.match(r"[\W#]*" + gauge, row.strip())), "")
-        now = re.search(r"(?:\d+,\d+|\s-|\*)\s+(\d{2,4})\b(?!,)", line)
+        # After the place come the rain of the day, or a dash, and the level, or a dash when the gauge is silent.
+        found = re.match(r".*" + place + r"\s+(?:-|\d+(?:,\d+)?)\s+(-|\d{2,4})(?![\d,])\s*(\*{1,3}|\+(?!\d))?", line)
+        now, mark = (found[1], found[2]) if found and found[1] != "-" else (None, None)
+        how = None if now is None else "another gauge" if "Régua" in line else "gauge" if not mark else "observer" if legend.get(mark) == "Valor informado" else "estimate"
         told = [(int(s[3]), centimetres(s[1], s[2])) for s in re.finditer(
             r"(?:Em|No município de|Nos municípios de) " + town + r"[^.:]{0,40}?,? o nível do rio \w+ provavelmente atingirá a cota de ([\d.,]+) ?(cm|m) nas próximas (\d+) ?h", flat)]
         single, ahead = re.search(town + r": O nível, provavelmente ?, atingirá: ?([\d.,]+) ?(m|cm)", flat), re.search(r"próximas (\d+) horas \(", flat)
         if single and ahead:
             told.append((int(ahead[1]), centimetres(single[1], single[2])))
         rows += [{"code": code, "at": at, "made": datetime.strptime(" ".join(made.groups()), "%Y%m%d %H%M%S") if made else None, "ahead": hours,
-                  "now": float(now[1]) if now else None, "forecast": level, "file": f"{file.parent.name}/{file.stem}"} for hours, level in told or [(None, None)]]
+                  "now": float(now) if now else None, "how": how, "forecast": level, "file": f"{file.parent.name}/{file.stem}"} for hours, level in told or [(None, None)]]
     return rows
 
 
@@ -125,7 +130,7 @@ def main() -> None:
     with ThreadPoolExecutor(6) as pool:
         list(pool.map(unpack, archives()))
     files = sorted(KEPT.glob("*/*.txt"))
-    schema = {"code": pl.String, "at": pl.Datetime, "made": pl.Datetime, "ahead": pl.Int64, "now": pl.Float64, "forecast": pl.Float64, "file": pl.String}
+    schema = {"code": pl.String, "at": pl.Datetime, "made": pl.Datetime, "ahead": pl.Int64, "now": pl.Float64, "how": pl.String, "forecast": pl.Float64, "file": pl.String}
     found = pl.DataFrame([row for file in files for row in read(file)], schema=schema)
     # The same bulletin is sometimes sent twice: the last one counts.
     found = found.sort("at", "file").unique(["code", "at", "ahead"], keep="last", maintain_order=True)
