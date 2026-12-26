@@ -5,6 +5,8 @@ on the basin, the wettest point forecast in the region, and the rain falling aro
 since storms here travel. Tested with the years before each one: around 10% less error for the next 6 hours.
 Heat of the days before, pressure, wind and a newer run of the American model were tested too and add almost nothing.
 """
+from pathlib import Path
+
 import numpy as np
 import polars as pl
 from sklearn.ensemble import HistGradientBoostingRegressor
@@ -19,14 +21,14 @@ AHEAD = 24
 RINGS = ((60, 160), (160, 300), (300, 500))  # km from the basin
 
 
-def day_before(at: pl.Series) -> np.ndarray:
+def day_before(at: pl.Series, folder: Path = Path("data")) -> np.ndarray:
     """Rain forecast at each of the 20 points, hour by hour, always from runs made a day before: the only one a test may use.
 
     Mean of the models that exist at each hour: the Japanese since 2018, three more since February 2024.
     The archive in data/ecmwf.parquet must never come in here: it joins the first hours of runs that came later.
     """
     keys = ["lat", "lon", "at"]
-    rain = pl.read_parquet("data/older-jma.parquet").join(pl.read_parquet("data/issued-rain.parquet"), on=keys, how="full", coalesce=True)
+    rain = pl.read_parquet(folder / "older-jma.parquet").join(pl.read_parquet(folder / "issued-rain.parquet"), on=keys, how="full", coalesce=True)
     rain = rain.select(*keys, mm=pl.mean_horizontal(pl.exclude(keys)))
     grid = pl.DataFrame({"at": at})
     return np.nan_to_num(np.stack([grid.join(rain.filter(lat=lat, lon=lon), on="at", how="left").sort("at")["mm"].to_numpy().astype(float)
