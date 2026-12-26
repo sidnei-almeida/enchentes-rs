@@ -24,12 +24,12 @@ def floods(truth: np.ndarray, line: float) -> tuple[list[int], int]:
     return heard, len(hits) - len(heard)
 
 
-def leads(alarm: np.ndarray, hits: list[int]) -> list[int]:
+def leads(alarm: np.ndarray, hits: list[int], far: int = FAR) -> list[int]:
     """Hours of warning before each flood, zero when nothing was said."""
     out = []
     for hour in hits:
-        before = np.flatnonzero(alarm[max(0, hour - FAR):hour])
-        out.append(min(FAR, hour) - int(before[0]) if len(before) else 0)
+        before = np.flatnonzero(alarm[max(0, hour - far):hour])
+        out.append(min(far, hour) - int(before[0]) if len(before) else 0)
     return out
 
 

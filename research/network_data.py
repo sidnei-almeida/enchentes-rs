@@ -11,7 +11,9 @@ import polars as pl
 
 from pipeline.basins import BANDS, drainage, weights
 from pipeline.basins import build as satellite
+from pipeline.forecast_rain import POINTS
 from pipeline.gauge_rain import build
+from pipeline.next_rain import day_before
 from research.trial import TOWNS
 
 RAIN, SATELLITE = Path("data/network-rain.parquet"), Path("data/network-satellite.parquet")
@@ -53,6 +55,17 @@ def grade(level: np.ndarray, truth: np.ndarray, storm: np.ndarray, known: np.nda
         if use.sum() > 500:
             answer = max(answer, np.corrcoef(np.sqrt(late[use]), np.clip(day[use], *np.quantile(day[use], [0.005, 0.995])))[0, 1])
     return {"moves": len(moves), "largest": int(max(moves, default=0)), "stuck": stuck / max(len(seen), 1), "answer": round(float(answer), 2)}, level, truth
+
+
+def forecast(hours: pl.Series, codes: list[str], share: dict, lat: np.ndarray, lon: np.ndarray) -> np.ndarray:
+    """Forecast rain over each basin, from the nearest points of the forecast grid, as issued the day before."""
+    places = np.array(sorted(POINTS))
+    away = np.hypot((lon[:, None] - places[:, 1]) * 97, (lat[:, None] - places[:, 0]) * 111)
+    pull = 1 / (away**2 + 100)
+    pull = np.where(away <= np.sort(away, 1)[:, 2:3], pull, 0)
+    pull /= pull.sum(1, keepdims=True)
+    whole = np.stack([sum(share[c].values()) for c in codes])
+    return (day_before(hours) @ (whole @ pull).T / whole.sum(1)).astype(np.float32)
 
 
 def main(only: list[str] | None = None) -> None:
@@ -113,20 +126,7 @@ def main(only: list[str] | None = None) -> None:
     size, middle = [size[i] for i in keep], [middle[i] for i in keep]
     print(f"{len(keep)} of {len(grades)} rivers pass")
 
-    # Forecast rain over each basin, from the nearest points of the forecast grid.
-    ahead = pl.read_parquet("data/ecmwf.parquet")
-    places = ahead.select("lat", "lon").unique(maintain_order=True)
-    table = np.column_stack([grid.join(ahead.filter(lat=a, lon=b).unique("at"), on="at", how="left").sort("at")["mm"].to_numpy() for a, b in places.iter_rows()])
-    # What had really been forecast the day before takes the place of the archive since it exists.
-    issued = pl.read_parquet("data/issued-rain.parquet").with_columns(mm=pl.coalesce("ecmwf_ifs025", "gfs_seamless", "icon_seamless"))
-    real = np.column_stack([grid.join(issued.filter(lat=a, lon=b).unique("at"), on="at", how="left").sort("at")["mm"].to_numpy() for a, b in places.iter_rows()])
-    table = np.nan_to_num(np.where(np.isnan(real), table, real))
-    away = np.hypot((lon[:, None] - places["lon"].to_numpy()) * 97, (lat[:, None] - places["lat"].to_numpy()) * 111)
-    pull = 1 / (away**2 + 100)
-    pull = np.where(away <= np.sort(away, 1)[:, 2:3], pull, 0)
-    pull /= pull.sum(1, keepdims=True)
-    whole = np.stack([sum(share[c].values()) for c in codes])
-    coming = (table @ (whole @ pull).T / whole.sum(1)).astype(np.float32)
+    coming = forecast(hours, codes, share, lat, lon)
 
     # The three gauges upstream that carry most water, or the ones chosen by hand for the towns.
     up = np.full((len(codes), 3), -1)

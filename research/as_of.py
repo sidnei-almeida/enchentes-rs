@@ -25,7 +25,7 @@ if __name__ == "__main__":
     for f in ("stations", "areas"):
         os.symlink(repo / f"data/{f}.parquet", world / f"data/{f}.parquet")
     os.symlink(repo / "data/basins", world / "data/basins")
-    for f in ("ecmwf", "issued-rain"):
+    for f in ("older-jma", "issued-rain"):
         pl.read_parquet(repo / f"data/{f}.parquet").filter(pl.col("at") <= t + pl.duration(hours=24)).write_parquet(world / f"data/{f}.parquet")
     for f in sorted((repo / "data/satellite").glob("*.npz")):
         z = dict(np.load(f))

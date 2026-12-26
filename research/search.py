@@ -7,10 +7,12 @@ shouts most would win. 2025, 2026 and the towns in network.UNSEEN stay out of it
 Each river is measured only by the years before the one in test, and the rain forecast is the one
 really issued the day before since February 2024 (before that, an archive that knows a little more).
 A river is in flood here above the level it passes 1% of the time, close to the official level of the towns.
-Run: python research/search.py   (writes data/search.json and data/net-best1.npz, net-best2.npz)
+Run: python research/search.py [final]   (writes data/search.json and data/net-best1.npz, net-best2.npz; final
+trains again, on the data of now, the recipes already chosen)
 """
 import json
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -174,7 +176,9 @@ def main() -> None:
         print(f"{points:5.2f} of {count}: {told}, error {results[-1]['error']:.3f}, {time.time() - start:.0f} s  {change}", flush=True)
         Path("data/search.json").write_text(json.dumps(results, indent=1))
 
-    for change in TRIES:
+    if "final" in sys.argv:
+        results = json.loads(Path("data/search.json").read_text())
+    for change in () if results else TRIES:
         attempt(change)
     same = [r["points"] for r in results if set(r["change"]) <= {"seed"}]
     others = [r for r in results if r["points"] > max(same) and not set(r["change"]) <= {"seed"}]
@@ -182,9 +186,9 @@ def main() -> None:
     joined: dict = {}
     for r in sorted(better, key=lambda r: r["points"]):
         joined |= r["change"]
-    if len(better) > 1:
+    if len(better) > 1 and "final" not in sys.argv:
         attempt(joined)
-    if kinds:
+    if kinds and "final" not in sys.argv:
         attempt(joined | max(kinds, key=lambda r: r["points"])["change"])
     print(f"three equal runs: {min(same):.2f} to {max(same):.2f}", flush=True)
     best = sorted((r for r in results[3:]), key=lambda r: -r["points"])[:2]
