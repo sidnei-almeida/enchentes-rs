@@ -1,6 +1,6 @@
 import "server-only";
 import { neon } from "@neondatabase/serverless";
-import { speedFrom } from "./risk";
+import { reliefOf, speedFrom } from "./risk";
 import type { Forecast, Gauge, Hour, Place, State, Street, Warning } from "./types";
 
 const HOUR = 3_600_000, DAYS = 6;
@@ -41,7 +41,7 @@ export async function load(): Promise<State> {
       attention: p.attention, alert: p.alert, flood: p.flood, source: p.source, usual: gauges.find((g) => g.code === p.gauge)?.usual ?? 0,
       hours: hours.get(p.gauge) ?? [], rain24: rain.get(p.gauge) ?? null, forecast: said(p.gauge),
       feeds: p.feeds ?? [],
-      steps: risk.filter((r) => r.slug === p.slug).map((r) => ({
+      steps: !risk.some((r) => r.slug === p.slug) ? reliefOf(p.slug) : risk.filter((r) => r.slug === p.slug).map((r) => ({
         level: r.level, source: r.source, home: r.home, homeLow: r.home_low, homeHigh: r.home_high, schoolHigh: r.school_high, healthHigh: r.health_high,
         floods: r.floods ?? 0, hours: r.hours, fastest: r.hours_fastest,
       })),

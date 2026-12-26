@@ -6,8 +6,8 @@ import { createPortal } from "react-dom";
 import { ago, metres, signed, speedOf } from "@/lib/format";
 import { Stream } from "@/lib/flow";
 import { addIcons } from "@/lib/icons";
-import { built, NOTHING, service, STYLE } from "@/lib/mapStyle";
-import { drawnOf, GRADES, isSpeaking, NAMES, rareOf, waterAt, type Grade } from "@/lib/risk";
+import { built, calling, NOTHING, service, STYLE } from "@/lib/mapStyle";
+import { drawnOf, GRADES, isRelief, isSpeaking, isWalled, NAMES, rareOf, waterAt, type Grade } from "@/lib/risk";
 import type { Gauge, Place } from "@/lib/types";
 import { Drop, partOf, Told } from "./Mark";
 
@@ -27,7 +27,7 @@ const file = (path: string) => {
 };
 
 export type Pin = { place: Place; grade: Grade; /** The level, as it is written. */ level: string };
-export type Water = { /** The level of the river that the water on the map belongs to. */ cm: number | null; /** What it is: now, forecast, tried or of an old flood. */ told: string; /** How far an old flood went: a file, and what it is. */ ran: string | null; ranTold: string };
+export type Water = { /** The level of the river that the water on the map belongs to. */ cm: number | null; /** What it is: now, forecast, tried or of an old flood. */ told: string; /** How far an old flood went: a file, and what it is. */ ran: string | null; ranTold: string; /** The level the forecast may get to, for the buildings. */ next: number | null; /** The water of now in the other places that are flooded. */ others: string[] };
 type Props = { pins: Pin[]; gauges: Gauge[]; now: number; water: Water; chosen: string | null; lit: string | null; /** Places that do not answer in this view are not on the map. */ only: Set<string> | null; /** Warnings stand out on the map only in the view of now. */ warnings: boolean; onChoose: (slug: string | null) => void; onLit: (slug: string | null) => void };
 type Spot = { x: number; y: number } | null;
 /** Where the chosen place is when it is not in front of the reader: out of sight, with the way to it, or too small. */
@@ -79,7 +79,7 @@ function goTo(m: Chart, place: Place | null, gauges: Gauge[], picked: React.RefO
   const duration = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 1100;
   m.setPadding(room(m)); picked.current = null;
   if (!place) { m.fitBounds(HOME, { padding: 18, duration }); return; }
-  if (drawnOf(place)) { const zoom = place.slug === "nova-palmira" ? 12.8 : 13.3; m.flyTo({ center: [place.lon, place.lat], zoom, duration, essential: false }); picked.current = { lon: place.lon, lat: place.lat, zoom }; return; }
+  if (drawnOf(place)) { const zoom = place.slug === "passo-mariano-pinto" ? 12.2 : place.slug === "nova-palmira" ? 12.8 : isRelief(place) ? 13 : 13.3; m.flyTo({ center: [place.lon, place.lat], zoom, duration, essential: false }); picked.current = { lon: place.lon, lat: place.lat, zoom }; return; }
   // The place and the gauges its forecast hears, so that the water that comes is in sight.
   const all = [place, ...gauges.filter((g) => place.feeds.includes(g.code))], x = all.map((s) => s.lon), y = all.map((s) => s.lat), goal = { lon: place.lon, lat: place.lat, zoom: 7.6 };
   m.fitBounds([Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)], { padding: { top: 90, bottom: 70, left: 130, right: 130 }, maxZoom: 9.3, duration });
@@ -167,13 +167,21 @@ export function StateMap({ pins, gauges, now, water, chosen, lit, only, warnings
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug, ready]);
 
-  const { cm, told, ran, ranTold } = water, wet = place && cm !== null ? waterAt(place, cm) : null, deep = place && cm !== null && wet ? waterAt(place, cm - 200) : null;
-  useFile(map, ready, "ran", ran); useFile(map, ready, "flood", wet); useFile(map, ready, "deep", deep);
+  const { cm, told, ran, ranTold, next, others } = water, wet = place && cm !== null ? waterAt(place, cm) : null, deep = place && cm !== null && wet ? waterAt(place, cm - 200) : null;
+  useFile(map, ready, "ran", ran); useFile(map, ready, "flood", wet); useFile(map, ready, "deep", deep); useFile(map, ready, "now", others.join(" ") || null);
+  // Where the warnings are, and the municipality of the chosen place: a town is more than the point of its gauge.
+  const called = warnings ? pins.filter((p) => HOT.includes(p.grade)).map((p) => `${p.place.slug} ${p.grade}`).join() : "";
+  useEffect(() => {
+    if (!map.current || !ready) return;
+    const color = calling(called ? called.split(",").map((one) => one.split(" ") as [string, Grade]) : []);
+    map.current.setPaintProperty("called", "fill-color", color); map.current.setPaintProperty("called-edge", "line-color", color);
+  }, [called, ready]);
+  useEffect(() => { if (map.current && ready) for (const layer of ["own", "own-edge"]) map.current.setFilter(layer, ["==", ["get", "s"], slug ?? ""]); }, [slug, ready]);
   const reached = place && drawnOf(place) ? cm : null;
   useEffect(() => {
     if (!map.current || !ready) return;
-    map.current.setPaintProperty("built", "fill-color", built(reached)); map.current.setLayoutProperty("services", "icon-image", service(reached));
-  }, [reached, ready]);
+    map.current.setPaintProperty("built", "fill-color", built(reached, next)); map.current.setLayoutProperty("services", "icon-image", service(reached));
+  }, [reached, next, ready]);
 
   const gauge = over?.kind === "gauge" ? gauges.find((g) => g.code === over.key) : undefined, pointed = over?.kind === "place" ? pins.find((p) => p.place.slug === over.key) : undefined;
   const point = (p: Place) => { const m = map.current; if (!m) return; const at = m.project([p.lon, p.lat]), { clientWidth: w, clientHeight: h } = m.getContainer(); setOver({ kind: "place", key: p.slug, x: at.x, y: at.y, left: at.x > w * 0.5, up: at.y > h * 0.5 }); };
@@ -208,24 +216,28 @@ export function StateMap({ pins, gauges, now, water, chosen, lit, only, warnings
         <button type="button" aria-label="Ver o estado todo" onClick={() => { onChoose(null); if (map.current) { map.current.setPadding(room(map.current)); map.current.fitBounds(HOME, { padding: 18 }); } }}>⤢</button>
       </div>
       <div className="keys" data-cover>
-        {wet && <p><i className="water" />{told}{guess ? ". Contorno tracejado: estimativa pelo relevo" : ". No pontilhado o estudo oficial acaba, a água não"}</p>}
+        {wet && <p><i className="water" />{told}{guess ? ". Estimativa pelo relevo; no pontilhado a conta acaba, a água não" : ". No pontilhado o estudo oficial acaba, a água não"}</p>}
         {ran && <p><i className="sight" />{ranTold}</p>}
+        {next !== null && ran && <p><i className="hit coming" />Construção que a previsão alcança</p>}
+        {place && isWalled(place) && (wet || ran) && <p>Os diques não entram na conta: atrás deles, é a água que viria se falhassem.</p>}
+        {others.length > 0 && !place && <p><i className="water" />Água agora nas cidades inundadas, estimada pelo relevo: aproxime para ver</p>}
+        {called && !place && <p><i className="called" />Município inundado<i className="called less" />com alarme ou atenção</p>}
         {wet && <p><i className="hit" />Construção alcançada<i className="hit past" />já alcançada com o rio 2 m mais baixo</p>}
         {gauges.length > 0 && !place && <><p><s>▲</s>Subindo<s>▼</s>baixando<s>–</s>parada</p><p><s className="rare">▲</s>Muito acima do comum daquela régua</p><p><u className="run" />Traço longo e rápido: rio subindo</p></>}
-        <p className="credit">Ruas e rios: OpenStreetMap. Alagamento: SGB e IPH-UFRGS. Construções: Microsoft.</p>
+        <p className="credit">Ruas e rios: OpenStreetMap. Alagamento: SGB e IPH-UFRGS. Relevo: ANADEM. Construções: Microsoft e Google. Limites: IBGE.</p>
       </div>
     </div>
   );
 }
 
-/** Keeps a source of the map on a file. */
+/** Keeps a source of the map on a file, or on several together, with a space between them. */
 function useFile(map: React.RefObject<Chart | null>, ready: boolean, source: string, path: string | null) {
   useEffect(() => {
     if (!map.current || !ready) return;
     const one = map.current.getSource(source) as GeoJSONSource;
     if (!path) { one.setData(NOTHING); return; }
     let live = true;
-    file(path).then((data) => { if (live) one.setData(data); }, () => {});
+    Promise.all(path.split(" ").map(file)).then((all) => { if (live) one.setData(all.length === 1 ? all[0] : { type: "FeatureCollection", features: all.flatMap((f) => f.features) }); }, () => {});
     return () => { live = false; };
   }, [map, ready, source, path]);
 }

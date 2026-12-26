@@ -14,6 +14,7 @@ import numpy as np
 import shapely
 from shapely.geometry import mapping, shape
 
+from pipeline.around import SPOTS, water_of
 from pipeline.risk import ROOT, TOWNS, flooded
 from pipeline.store import PLACES
 from pipeline.streets import MAIN, lines
@@ -104,6 +105,9 @@ def beds() -> str:
         elif e["type"] == "relation" and "members" in e:
             sides = {role: shapely.union_all(shapely.polygonize([shapely.LineString(spots(m["geometry"])) for m in e["members"] if m.get("role") == role and "geometry" in m]).geoms) for role in ("outer", "inner")}
             whole.append(shapely.difference(sides["outer"], sides["inner"]))
+    for slug in SPOTS:
+        lines_, areas = water_of(slug)
+        whole += [a for a in areas if any(a.intersects(one) for one in lines_)]
     # In small squares: a polygon of a hundred kilometres is cut wrong by the engine of the map now and then, and water crosses the land.
     water = tidy(shapely.union_all(whole))
     west, south, east, north = water.bounds
@@ -134,7 +138,7 @@ def state(borders: Path) -> str:
         name = SAME.get(way["tags"]["name"], way["tags"]["name"])
         rivers.setdefault(name, []).append(shapely.LineString([(p["lon"], p["lat"]) for p in way["geometry"]]))
     drawn = []
-    close = shapely.union_all([shapely.box(lon - 0.14, lat - 0.11, lon + 0.14, lat + 0.11) for *_, lon, lat in PLACES.values()])
+    close = shapely.union_all([shapely.box(s["lon"] - 0.14, s["lat"] - 0.11, s["lon"] + 0.14, s["lat"] + 0.11) for s in SPOTS.values()])
     for name, shapes in rivers.items():
         for line in _apart(shapely.intersection(shapely.union_all(shapes), inside)):
             size = 1 if name in GREAT and line.length > 0.5 else 2 if line.length > 0.9 and not name.startswith("Arroio") else 3

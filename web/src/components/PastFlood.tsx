@@ -1,7 +1,7 @@
 "use client";
 
 import { count, dateOf, dayOf, hourOf, metres, momentOf, span } from "@/lib/format";
-import { drawnOf, stepAt } from "@/lib/risk";
+import { isRelief, stepAt } from "@/lib/risk";
 import type { Film, Flood, Place } from "@/lib/types";
 import { Ruler } from "./Ruler";
 import { Fact, Scroll, useSize } from "./ui";
@@ -63,7 +63,7 @@ export function PastChart({ film, place, at, title, onAt }: { film: Film; place:
 
 /** `at` is the hour of the film on screen; with none, the flood is told at its peak, which marks on the walls gave when the gauge had died. */
 export function PastSide({ film: whole, flood, place, at }: { film: Film | null; flood: Flood; place: Place; at: number | null }) {
-  const film = at === null ? null : whole, hour = at ?? 0, seen = film ? lastSeen(film, hour) : null, came = film ? film.came[hour] : null, when = film ? startOf(film) + hour * HOUR : flood.top, mute = film !== null && came === null, cm = film ? (seen?.cm ?? null) : flood.peak, step = cm === null ? null : stepAt(place, cm), high = film?.high[hour] ?? null, middle = film?.middle[hour] ?? null, rank = [...place.floods].sort((a, b) => b.peak - a.peak).findIndex((f) => f.start === flood.start) + 1;
+  const things = isRelief(place) ? "Construções alcançadas" : "Casas alcançadas", film = at === null ? null : whole, hour = at ?? 0, seen = film ? lastSeen(film, hour) : null, came = film ? film.came[hour] : null, when = film ? startOf(film) + hour * HOUR : flood.top, mute = film !== null && came === null, cm = film ? (seen?.cm ?? null) : flood.peak, step = cm === null ? null : stepAt(place, cm), high = film?.high[hour] ?? null, middle = film?.middle[hour] ?? null, rank = [...place.floods].sort((a, b) => b.peak - a.peak).findIndex((f) => f.start === flood.start) + 1;
   return (
     <>
       <header><div><h2>{place.name}</h2><p>{film ? momentOf(when) : `Pico em ${dateOf(flood.top)}`}</p></div></header>
@@ -76,10 +76,10 @@ export function PastSide({ film: whole, flood, place, at }: { film: Film | null;
               ? <Fact label="Rio nesta hora" note={seen ? `A régua parou de enviar. A última leitura foi ${metres(seen.cm)}, às ${hourOf(seen.at)}.` : "A régua ainda não enviava leitura."}>régua muda</Fact>
               : <Fact label="Rio nesta hora" note={came! >= place.flood ? `${metres(came! - place.flood)} acima da inundação` : when < flood.start ? `${span((flood.start - when) / HOUR)} até inundar` : "Abaixo da inundação"}>{metres(came!)}</Fact>)}
             {film && <Fact label="A previsão feita 12 horas mais cedo" note={middle === null ? undefined : `Provável ${metres(middle)}`}>{high === null ? "sem previsão" : `até ${metres(Math.max(high, middle ?? 0))}`}</Fact>}
-            {place.steps.length > 0 && <Fact label={mute ? "Casas alcançadas na última leitura" : film ? "Casas alcançadas nesta hora" : "Casas alcançadas no pico"} note={step?.homeHigh ? `Mais provável: ${count(step.home)}${mute ? ". A água pode ter subido mais." : ""}` : undefined}>{step?.homeHigh ? `até ${count(step.homeHigh)}` : mute ? "não dá para saber" : "nenhuma"}</Fact>}
+            {place.steps.length > 0 && <Fact label={mute ? `${things} na última leitura` : film ? `${things} nesta hora` : `${things} no pico`} note={step?.homeHigh ? `${isRelief(place) ? "Estimadas pelo relevo" : `Mais provável: ${count(step.home)}`}${mute ? ". A água pode ter subido mais." : ""}` : undefined}>{step?.homeHigh ? `até ${count(step.homeHigh)}` : mute ? "não dá para saber" : "nenhuma"}</Fact>}
             {flood.attention !== null && <Fact label="Antecedência do alarme" note={`Atenção com ${span(flood.attention)} de antecedência${flood.observation === null ? "" : `, observação com ${span(flood.observation)}`}.`}>{flood.alarm === null ? "não a tempo" : span(flood.alarm)}</Fact>}
           </dl>
-          <p className="hint">{!drawnOf(place) ? "Este lugar ainda não tem um estudo de onde a água chega, por isso o mapa não mostra a área alagada." : whole ? "Aperte Assistir para ver hora a hora. Cada ano foi previsto só com o que o modelo aprendeu nos anos anteriores." : "Desta enchente há o pico, sem a previsão hora a hora."}</p>
+          <p className="hint">{whole ? "Aperte Assistir para ver hora a hora. Cada ano foi previsto só com o que o modelo aprendeu nos anos anteriores." : "Desta enchente há o pico, sem a previsão hora a hora."}</p>
         </Scroll>
       </div>
     </>

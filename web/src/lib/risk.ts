@@ -66,7 +66,7 @@ export function stepAt(p: Place, cm: number): Step | null {
 }
 /** How far a level is on the way from a common day (0) to the flood level (1). */
 export const share = (p: Place, cm: number) => (cm - p.usual) / (p.flood - p.usual);
-type Drawn = { from: string; levels: number[]; guess: boolean };
+type Drawn = { from: string; levels: number[]; guess: boolean; steps?: number[][] };
 /** The water that was drawn for a place, level by level, and whether the terrain had to say where it goes. */
 export const drawnOf = (p: Place) => (DRAWN as Record<string, Drawn>)[p.slug] ?? null;
 /** The file with the water at a level: the next one drawn above it, because showing too little would be the dangerous mistake. */
@@ -81,5 +81,14 @@ export function speedFrom(hours: Hour[]): number | null {
 }
 export const speedOfPlace = (p: Place) => speedFrom(p.hours);
 export const reaches = (p: Place) => Math.max(p.steps.at(-1)?.level ?? 0, p.flood * 1.1, mostOf(p) ?? 0, ...p.hours.map((h) => h[1]), ...p.floods.map((f) => f.peak));
+/** An estimate is not exact to the last building: rounded up, two figures or so. */
+const rough = (n: number) => { const by = n < 20 ? 1 : n < 1000 ? 10 : n < 10_000 ? 100 : 1000; return Math.ceil(n / by) * by; };
+/** What each level reaches in a place that no study covers: every building on the water drawn from the terrain. */
+export const reliefOf = (slug: string): Step[] => ((DRAWN as Record<string, Drawn>)[slug]?.steps ?? []).map(([level, built, schools, health]) => ({ level, source: "relief" as const, home: rough(built), homeLow: rough(built), homeHigh: rough(built), schoolHigh: schools, healthHigh: health, floods: 0, hours: null, fastest: null }));
+export const isRelief = (p: Place) => p.steps[0]?.source === "relief";
+/** What is counted there: homes come from the addresses of the census, buildings from the air and may be a shed. */
+export const thingsOf = (p: Place) => (isRelief(p) ? "construções" : "casas");
+/** Towns with walls against the river. */
+export const isWalled = (p: Place) => ["porto-alegre", "sao-leopoldo", "campo-bom"].includes(p.slug);
 /** Places where a study says what each level reaches. */
 export const isStudied = (p: Place) => p.steps.length > 0;

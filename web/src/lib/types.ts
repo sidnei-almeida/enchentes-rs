@@ -3,7 +3,7 @@ export type Warning = "none" | "observation" | "attention" | "alarm";
 export type Hour = [at: number, cm: number];
 
 export type Step = {
-  level: number; source: "outline" | "satellite" | "terrain" | "countryside";
+  level: number; source: "outline" | "satellite" | "terrain" | "countryside" | /** Buildings, not homes, and from the terrain alone. */ "relief";
   home: number; homeLow: number; homeHigh: number; schoolHigh: number; healthHigh: number;
   /** Floods on record that got here, and the hours they took from the flood level: the usual and the fastest. */
   floods: number; hours: number | null; fastest: number | null;
@@ -23,7 +23,7 @@ export type Place = {
   slug: string; name: string; gauge: string; river: string; basin: string; order: number; lon: number; lat: number;
   attention: number | null; alert: number | null; flood: number; /** Who gives those levels. */ source: "SGB" | "PRESS"; /** Where the river stands on a common day. At Estrela a dam keeps it at 13 m. */ usual: number;
   hours: Hour[]; rain24: number | null; forecast: Forecast | null; /** Gauges above whose water passes by here. */ feeds: string[];
-  /** What each level reaches; empty where nobody has studied it. */ steps: Step[]; streets: Street[]; floods: Flood[]; scores: Partial<Record<Warning, Score>>;
+  /** What each level reaches: from a study, or counted on the water drawn from the terrain. */ steps: Step[]; streets: Street[]; floods: Flood[]; scores: Partial<Record<Warning, Score>>;
 };
 /** An old flood, hour by hour: what came, and what the forecast had said twelve hours before. */
 export type Film = { slug: string; flood: string; from: string; came: (number | null)[]; middle: (number | null)[]; high: (number | null)[] };
