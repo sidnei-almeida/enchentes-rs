@@ -11,69 +11,20 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
-import polars as pl
-from sklearn.linear_model import QuantileRegressor
 
+from pipeline.next_rain import beside, day_before, likely
 from pipeline.river import AHEAD, NAMES, Curve, River
 from research.physical import load
 from research.trial import HOURS, TOWNS, YEARS
 
 FITS = 3
+CENTRE = {code: (-28.9, -51.3) if code.startswith("86") else (-29.4, -51.0) for code in TOWNS}  # of the land above each town
 
 
 def next_hours(rain: np.ndarray, asked: np.ndarray) -> np.ndarray:
     """The rain of each of the 24 hours after the ones asked."""
     longer = np.append(np.nan_to_num(rain), np.zeros(AHEAD))
     return longer[asked[:, None] + 1 + np.arange(AHEAD)]
-
-
-def around(at: pl.Series) -> np.ndarray:
-    """Rain forecast at each of the 20 points of the region, hour by hour: issued the day before, or the archive before 2024."""
-    grid, columns = pl.DataFrame({"at": at}), []
-    issued = pl.read_parquet("data/issued-rain.parquet")
-    issued = issued.with_columns(mm=pl.mean_horizontal(pl.exclude("lat", "lon", "at")))
-    archive = pl.read_parquet("data/ecmwf.parquet")
-    for lat, lon in archive.select("lat", "lon").unique().sort("lat", "lon").iter_rows():
-        one, other = (grid.join(f.filter(lat=lat, lon=lon).unique("at"), on="at", how="left").sort("at")["mm"].to_numpy() for f in (issued, archive))
-        columns.append(np.where(np.isnan(one.astype(float)), other.astype(float), one.astype(float)))
-    return np.nan_to_num(np.stack(columns, 1))
-
-
-def likely(rain: np.ndarray, coming: np.ndarray, near: np.ndarray, learn: np.ndarray, asked: np.ndarray, quantile: float | None) -> np.ndarray:
-    """Rain of each of the next 24 hours, from the forecast issued and from what fell in the last hours.
-
-    In heavy storms the forecast of the day before says far too little over the basin. The rain now falling says
-    more, and so does the wettest point of the region: the storm is often forecast, but in the wrong place. On
-    2024-05-01 the models had 80 to 128 mm some 100 km to the southwest and 4 mm where 140 fell.
-    """
-    fell, told = (np.append(0, np.cumsum(np.nan_to_num(v))) for v in (rain, coming))
-    points = np.vstack([np.zeros(near.shape[1]), np.cumsum(near, 0)])
-    count, here = len(rain), np.arange(48, len(rain) - AHEAD)
-    here = here[learn[here] & learn[here + AHEAD]]
-
-    def seen(i: np.ndarray, n: int) -> np.ndarray:
-        ahead = told[np.minimum(i + 1 + n, count)] - told[i + 1]
-        # What was issued the day before reaches 24 hours ahead and no more.
-        wettest = [(points[np.minimum(i + 1 + min(n + late, AHEAD), count)] - points[i + 1]).max(1) for late in (0, 12)]
-        return np.column_stack([ahead, *wettest, *[fell[i + 1] - fell[np.maximum(i + 1 - k, 0)] for k in (3, 6, 12)], told[i + 1] - told[np.maximum(i - 5, 0)]])
-
-    wet = (fell[here + 1] - fell[here - 23] > 15) | (told[here + 1 + 12] - told[here + 1] > 8)
-    here, total, before = here[wet][::3], np.zeros((len(asked), AHEAD)), np.zeros(len(asked))
-    stormy = (fell[asked + 1] - fell[np.maximum(asked - 23, 0)] > 15) | (told[np.minimum(asked + 13, count)] - told[asked + 1] > 8)
-    start = 0
-    for n in (3, 6, 12, 24):
-        x, y = seen(here, n), fell[here + 1 + n] - fell[here + 1]
-        if quantile is None:
-            weights = np.linalg.lstsq(np.c_[x, np.ones(len(x))], y, rcond=None)[0]
-        else:
-            line = QuantileRegressor(quantile=quantile, alpha=0, solver="highs").fit(x, y)
-            weights = np.append(line.coef_, line.intercept_)
-        now = seen(asked, n)
-        by = np.where(stormy, np.maximum(np.c_[now, np.ones(len(now))] @ weights, before), now[:, 0])
-        by = np.maximum(by, before)
-        total[:, start:n] = ((by - before) / (n - start))[:, None]
-        before, start = by, n
-    return total
 
 
 def one(job: tuple[str, int]) -> tuple[int, dict[str, np.ndarray], float]:
@@ -94,8 +45,8 @@ def one(job: tuple[str, int]) -> tuple[int, dict[str, np.ndarray], float]:
     seen = np.where(np.isfinite(now), curve.to_flow(np.nan_to_num(now)), 0)
     fallen, out = np.nan_to_num(land.gauges) @ land.area / land.area.sum(), {"p": p}
     rains = {"": np.zeros((len(asked), AHEAD)), "f": next_hours(land.coming, asked), "t": None}
-    near = around(data["at"])
-    rains |= {end: likely(fallen, land.coming, near, year < test_year, asked, q) for end, q in (("m", None), ("k", 0.85))}
+    middle = CENTRE[code]
+    rains["m"], rains["k"] = likely(fallen, land.coming, day_before(data["at"]), beside(data["at"], *middle), year, test_year, asked)
     for end, after in rains.items():
         runs = [river.run(one, seen, asked, after) for one in p]
         said = np.mean([curve.to_level(ahead) for _, ahead in runs], 0)
