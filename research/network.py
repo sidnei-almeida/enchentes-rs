@@ -2,8 +2,11 @@
 
 Reads data/network.npz and writes data/net-<kind>.npz with the forecast for the five towns.
 Needs PyTorch with a graphics card; the rest of the project does not.
-Run: python research/network.py <lstm|transformer> [other|past:year ...]
+Run: python research/network.py <lstm|transformer>[-physical] [other|past:year ...]
+With "-physical" the network also receives what the physical model says, pays more for
+saying too little, and is then trained a little more on each town alone ("tuned").
 """
+import copy
 import sys
 import time
 
@@ -14,6 +17,8 @@ from torch import nn
 TOWNS = ("86510000", "86720000", "86879300", "87170000", "87270000")
 HOURS = (6, 12)
 STEPS, BATCH, LENGTH, SEEDS = 2500, 1024, 96, 2
+TUNING = 250  # steps on one town alone
+SHORT = 2.0  # how much worse it is to say too little than too much
 device = "xpu" if torch.xpu.is_available() else "cuda" if torch.cuda.is_available() else "cpu"
 
 
@@ -82,11 +87,46 @@ def channels(d: dict[str, np.ndarray]) -> np.ndarray:
     return np.stack([p.astype(np.float32) for p in parts], 2)
 
 
+def learn(net: nn.Module, x: torch.Tensor, y: torch.Tensor, windows: torch.Tensor, hours: torch.Tensor, rivers: torch.Tensor,
+          steps: int, speed: float, uneven: bool) -> None:
+    """Trains on hours already drawn, in the order they come."""
+    best = torch.optim.AdamW(net.parameters(), speed / 2, weight_decay=0.02)
+    plan = torch.optim.lr_scheduler.OneCycleLR(best, speed, steps)
+    net.train()
+    for step in range(steps):
+        h, r = hours[step * BATCH:(step + 1) * BATCH], rivers[step * BATCH:(step + 1) * BATCH]
+        said, true = net(x[h[:, None] + windows, r[:, None]]), y[h, r]
+        weight = 1 + 4 * true.clamp(0, 1.5)
+        if uneven:
+            weight = weight * torch.where(true > said[:, :, 0].detach(), SHORT, 1.0)
+        miss = true - said[:, :, 1]
+        loss = (weight * nn.functional.smooth_l1_loss(said[:, :, 0], true, beta=0.05, reduction="none")).mean() + torch.maximum(0.8 * miss, -0.2 * miss).mean()
+        best.zero_grad()
+        loss.backward()
+        nn.utils.clip_grad_norm_(net.parameters(), 1.0)
+        best.step()
+        plan.step()
+
+
+@torch.no_grad()
+def ask(net: nn.Module, x: torch.Tensor, windows: torch.Tensor, d: dict[str, np.ndarray], year: np.ndarray, test_year: int, r: int) -> np.ndarray:
+    """What the network says for one river at every hour of a year."""
+    net.eval()
+    when = torch.from_numpy(np.flatnonzero((year == test_year) & np.isfinite(d["level"][:, r]))).to(device)
+    return torch.cat([net(x[h[:, None] + windows, r]) for h in when.split(4096)]).cpu().numpy()
+
+
 def main() -> None:
     kind = sys.argv[1]
+    physical = kind.endswith("-physical")
     with np.load("data/network.npz") as saved:
         d = dict(saved)
-    x = torch.from_numpy(channels(d)).to(device)
+    table = channels(d)
+    if physical:
+        with np.load("data/network-physical.npz") as saved:
+            flow = np.sqrt(np.maximum(saved["flow"], 0))  # closer to the shape of a level
+        table = np.concatenate([table, flow, flow[:, :, 1:] - flow[:, :, :1]], 2)
+    x = torch.from_numpy(table).to(device)
     count, gauges, wide = x.shape
     year = d["at"].astype("datetime64[Y]").astype(int) + 1970
     rises = np.stack([np.vstack([d["truth"][h:], np.full((h, gauges), np.nan, np.float32)]) - d["level"] for h in HOURS], 2)
@@ -106,39 +146,34 @@ def main() -> None:
         # Most hours are quiet; rises are drawn far more often.
         chance = 0.08 + np.clip(rises[at, river].max(1), 0, 1) + 0.2 * (np.abs(rises[at, river, 0]) > 0.05)
         chance /= chance.sum()
-        totals = {code: 0 for code in TOWNS}
+        totals, tuned = {code: 0 for code in TOWNS}, {code: 0 for code in TOWNS}
         for seed in range(SEEDS):
             torch.manual_seed(seed)
             drawn = np.random.default_rng(seed).choice(len(at), STEPS * BATCH, p=chance)
             hours, rivers = (torch.from_numpy(v[drawn]).to(device) for v in (at, river))
-            net = {"lstm": Memory, "transformer": Attention}[kind](wide).to(device)
-            best = torch.optim.AdamW(net.parameters(), 1e-3, weight_decay=0.02)
-            plan = torch.optim.lr_scheduler.OneCycleLR(best, 2e-3 if kind == "lstm" else 8e-4, STEPS)
-            net.train()
-            for step in range(STEPS):
-                h, r = hours[step * BATCH:(step + 1) * BATCH], rivers[step * BATCH:(step + 1) * BATCH]
-                said, true = net(x[h[:, None] + windows, r[:, None]]), y[h, r]
-                weight = 1 + 4 * true.clamp(0, 1.5)
-                miss = true - said[:, :, 1]
-                loss = (weight * nn.functional.smooth_l1_loss(said[:, :, 0], true, beta=0.05, reduction="none")).mean() + torch.maximum(0.8 * miss, -0.2 * miss).mean()
-                best.zero_grad()
-                loss.backward()
-                nn.utils.clip_grad_norm_(net.parameters(), 1.0)
-                best.step()
-                plan.step()
-            net.eval()
-            with torch.no_grad():
+            net = {"lstm": Memory, "transformer": Attention}[kind.removesuffix("-physical")](wide).to(device)
+            learn(net, x, y, windows, hours, rivers, STEPS, 2e-3 if "lstm" in kind else 8e-4, physical)
+            for code in TOWNS:
+                totals[code] = totals[code] + ask(net, x, windows, d, year, test_year, codes.index(code)) / SEEDS
+            if physical:
                 for code in TOWNS:
                     r = codes.index(code)
-                    when = torch.from_numpy(np.flatnonzero((year == test_year) & np.isfinite(d["level"][:, r]))).to(device)
-                    totals[code] = totals[code] + torch.cat([net(x[h[:, None] + windows, r]) for h in when.split(4096)]).cpu().numpy() / SEEDS
-        for code in TOWNS:
-            r = codes.index(code)
-            full = np.full((count, 2, 2), np.nan, np.float32)
-            full[(year == test_year) & np.isfinite(d["level"][:, r])] = totals[code]
-            now = d["level"][:, r, None, None]
-            out[f"{mode}|{test_year}|{code}"] = ((full + now) * d["size"][r] + d["middle"][r])[year == test_year]
-        print(f"{fold} {time.time() - start:.0f} s, last loss {loss.item():.4f}", flush=True)
+                    mine = np.flatnonzero(river == r)
+                    if len(mine) < 8000:  # a new gauge has little to add to what the others taught
+                        tuned[code] = tuned[code] + ask(net, x, windows, d, year, test_year, r) / SEEDS
+                        continue
+                    drawn = np.random.default_rng(seed).choice(mine, TUNING * BATCH, p=chance[mine] / chance[mine].sum())
+                    own = copy.deepcopy(net)
+                    learn(own, x, y, windows, *(torch.from_numpy(v[drawn]).to(device) for v in (at, river)), TUNING, 2e-4, physical)
+                    tuned[code] = tuned[code] + ask(own, x, windows, d, year, test_year, r) / SEEDS
+        for end, said in (("", totals), ("|tuned", tuned)) if physical else (("", totals),):
+            for code in TOWNS:
+                r = codes.index(code)
+                full = np.full((count, 2, 2), np.nan, np.float32)
+                full[(year == test_year) & np.isfinite(d["level"][:, r])] = said[code]
+                now = d["level"][:, r, None, None]
+                out[f"{mode}|{test_year}|{code}{end}"] = ((full + now) * d["size"][r] + d["middle"][r])[year == test_year]
+        print(f"{fold} {time.time() - start:.0f} s", flush=True)
         np.savez(f"data/net-{kind}.npz", **out)
 
 
