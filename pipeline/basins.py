@@ -1,7 +1,7 @@
 """Hourly rain over the land that drains to each town, split by how far the water has to travel.
 
 Drainage from HydroBASINS (level 9), rain from MERGE. Writes data/basin-rain.parquet
-(code, at, near .. far in mm, local time), and prints how much land each band has.
+(code, at, near .. far in mm, local time).
 """
 import itertools
 import sys
@@ -88,12 +88,11 @@ def weights(lat: np.ndarray, lon: np.ndarray, points: dict[str, tuple[float, flo
     return out
 
 
-def main() -> None:
+def build(points: dict[str, tuple[float, float]], out: Path) -> None:
+    """Satellite rain of each band of each point, hour by hour."""
     files = sorted(Path("data/satellite").glob("????-??.npz"))
     first = np.load(files[0])
-    share = weights(first["lat"], first["lon"])
-    for code, bands in share.items():
-        print(code, {name: f"{w.sum() * 0.1 * 0.1 * 111.2**2 * np.cos(np.radians(29)):.0f} km2" for name, w in bands.items()})
+    share = weights(first["lat"], first["lon"], points)
     rows = []
     for path in files:
         month = np.load(path)
@@ -108,8 +107,12 @@ def main() -> None:
                 columns[name] = np.where(total > 0.5 * max(w.sum(), 1e-9), np.nan_to_num(rain) @ w / np.maximum(total, 1e-9), np.nan)
             rows.append(pl.DataFrame({"code": [code] * len(at), "at": at, **columns}))
     table = pl.concat(rows).fill_nan(None).sort("code", "at")
-    table.write_parquet(OUT)
+    table.write_parquet(out)
     print(f"{table.height} rows, {len(files)} months", file=sys.stderr)
+
+
+def main() -> None:
+    build(POINTS, OUT)
 
 
 if __name__ == "__main__":
