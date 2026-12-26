@@ -1,13 +1,13 @@
 """Does the rain over the whole basin show a flood before the river does?
 
-Satellite rain reaches us five hours late, so each hour only uses what was published by then;
-the last hours come from the rain gauges. The water that runs off grows with how wet the soil was.
+The satellite reaches us five hours late, so the rain comes from every gauge of the basin that is reporting. The water that runs off grows with how wet the soil was.
 Two ways of testing: "past" learns only from earlier years; "other years" learns from every year
 but the one tested, which is how today's model would meet a new flood.
 Run: python -m research.headwaters <gauge>
 """
 import sys
 from concurrent.futures import ProcessPoolExecutor
+from datetime import datetime
 
 import numpy as np
 import polars as pl
@@ -17,30 +17,45 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from pipeline.towns import LEVELS
+from pipeline.watershed import LATE
 from research.trial import HOURS, TOWNS, YEARS, score, table
 
-LATE = 5
 BANDS = ("near", "middle", "upper", "far")
 
 
-def basin(data: pl.DataFrame, code: str) -> tuple[pl.DataFrame, list[str]]:
-    """Adds rain by band and the runoff it makes, as known at each hour."""
-    rain = pl.read_parquet("data/basin-rain.parquet").filter(code=code).drop("code").unique("at")
-    bands = [b for b in BANDS if rain[b].drop_nulls().len()]
+def live_rain(data: pl.DataFrame, code: str) -> pl.DataFrame:
+    """Rain by band known at once: every gauge of the basin, or the few usual ones where a band has none."""
+    rain = data.select("at", "rain_1").join(pl.read_parquet("data/gauge-rain.parquet").filter(code=code).unique("at"), on="at", how="left")
+    return rain.sort("at").select("at", *[pl.col(b).fill_null(pl.col("rain_1")) for b in BANDS])
+
+
+def basin(data: pl.DataFrame, code: str, live: bool = True) -> tuple[pl.DataFrame, list[str]]:
+    """Adds rain by band and the runoff it makes, as known at each hour.
+
+    Live takes the gauges, known at once; otherwise the satellite, five hours late.
+    """
+    satellite = pl.read_parquet("data/basin-rain.parquet").filter(code=code).drop("code").unique("at")
+    late, rain = (0, live_rain(data, code)) if live else (LATE, satellite)
+    bands = [b for b in BANDS if satellite[b].drop_nulls().len()]
     rain = data.select("at").join(rain, on="at", how="left").sort("at")
     # Wetness before the storm: rain of the past weeks, losing 5% a day, seen from a day earlier.
     decay = 1 - 0.95 ** (1 / 24)
-    wet = [(pl.col(b).fill_null(0).ewm_mean(alpha=decay, adjust=False) / decay).shift(24).alias(f"wet{b}") for b in bands]
+    wet = [(pl.col(b).ewm_mean(alpha=decay, adjust=False) / decay).shift(24).alias(f"wet{b}") for b in bands]
     rain = rain.with_columns(wet)
     out = []
+
+    def fallen(b: str, n: int) -> pl.Expr:
+        """Rain of the last n hours; a missing hour counts as the usual of the others, never as dry."""
+        return pl.col(b).rolling_mean(n, min_samples=n // 2) * n
+
     for b in bands:
-        storm = pl.col(b).fill_null(0).rolling_sum(48, min_samples=1)
+        storm = fallen(b, 48)
         # Soil Conservation Service formula: the first rain is held, and wet soil holds less.
         room = (180 - pl.col(f"wet{b}")).clip(30)
-        runoff = pl.when(storm > 0.2 * room).then((storm - 0.2 * room) ** 2 / (storm + 0.8 * room)).otherwise(0.0)
-        out += [pl.col(b).fill_null(0).rolling_sum(n, min_samples=1).shift(LATE).alias(f"{b}_{n}") for n in (6, 12, 24, 48)]
-        out += [runoff.shift(LATE).alias(f"runoff_{b}"), (runoff - runoff.shift(12)).shift(LATE).alias(f"runoff_{b}_12"),
-                pl.col(f"wet{b}").shift(LATE)]
+        runoff = (storm - 0.2 * room).clip(0) ** 2 / (storm + 0.8 * room)
+        out += [fallen(b, n).shift(late).alias(f"{b}_{n}") for n in (6, 12, 24, 48)]
+        out += [runoff.shift(late).alias(f"runoff_{b}"), (runoff - runoff.shift(12)).shift(late).alias(f"runoff_{b}_12"),
+                pl.col(f"wet{b}").shift(late)]
     columns = [e.meta.output_name() for e in out]
     return pl.concat([data, rain.select(out)], how="horizontal"), columns
 
@@ -90,15 +105,13 @@ def main() -> None:
                         continue
                     jobs.append((x, now, truth, year, hours, test_year, mode, flood))
                     names.append(name)
-    blank = lambda: [np.full(len(now), np.nan), np.full(len(now), np.nan)]  # noqa: E731
     found = {}
     with ProcessPoolExecutor(int(sys.argv[2]) if len(sys.argv) > 2 else 4) as pool:
         for name, (hours, _, mode, test, middle, top) in zip(names, pool.map(fit, jobs), strict=True):
-            pair = found.setdefault((mode, name), {}).setdefault(hours, blank())
+            pair = found.setdefault((mode, name), {}).setdefault(hours, [np.full(len(now), np.nan), np.full(len(now), np.nan)])
             pair[0][test], pair[1][test] = middle, top
     print(f"== {TOWNS[code][0]}")
     at = {t: i for i, t in enumerate(data["at"].to_list())}
-    from datetime import datetime
     level = data["truth"].to_numpy().astype(float)
     for (mode, name), pairs in sorted(found.items(), reverse=True):
         print(f"{mode:12} {name:20} {score(data, [tuple(pairs[h]) for h in HOURS], flood, YEARS[0])}")
