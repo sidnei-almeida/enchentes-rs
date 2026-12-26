@@ -18,7 +18,7 @@ export function Flow({ hours, forecast, flood, alert, now, name }: { hours: Hour
   const all = [...seen.map((p) => p.cm), ...said.flatMap((p) => [p.cm, p.high])], least = Math.min(...all), most = Math.max(...all), near = most > flood * 0.55 || flood - most < 400;
   const low = Math.max(0, Math.floor((least - 30) / 50) * 50), high = near ? Math.max(flood + 60, most + 60) : Math.max(low + 200, most + (most - least) * 0.35 + 40);
   const pad = { l: 46 * unit, r: 14 * unit, t: 14 * unit, b: 22 * unit }, x = (t: number) => pad.l + ((t - start) / (end - start)) * (width - pad.l - pad.r), y = (v: number) => pad.t + (1 - (v - low) / (high - low)) * (height - pad.t - pad.b);
-  const step = [20, 50, 100, 200, 500].find((s) => (high - low) / s <= Math.max(2, height / (46 * unit))) ?? 1000, ticks = Array.from({ length: Math.floor(high / step) - Math.ceil(low / step) + 1 }, (_, i) => (Math.ceil(low / step) + i) * step);
+  const step = [20, 50, 100, 200, 300, 500].find((s) => (high - low) / s <= Math.max(2, height / (46 * unit))) ?? 1000, ticks = Array.from({ length: Math.floor(high / step) - Math.ceil(low / step) + 1 }, (_, i) => (Math.ceil(low / step) + i) * step);
   const midnight = (t: number) => Math.floor((t - 3 * HOUR) / (24 * HOUR)) * 24 * HOUR + 3 * HOUR, days = [1, 2, 3, 4, 5].map((d) => midnight(start) + d * 24 * HOUR).filter((t) => t < end);
   const points = [...seen, ...said], at = over === null ? null : points.reduce((a, b) => (Math.abs(b.at - over) < Math.abs(a.at - over) ? b : a), points[0]);
   // An old reading does not lead to the forecast: nobody knows what the river did in between.

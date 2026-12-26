@@ -66,6 +66,6 @@ export function stepAt(p: Place, cm: number): Step | null {
 export const share = (p: Place, cm: number) => (cm - p.usual) / (p.flood - p.usual);
 /** Levels with a drawn outline, in the order of the files. */
 export const outlines = (p: Place) => p.steps.filter((s) => s.source === "outline").map((s) => s.level);
-export const reaches = (p: Place) => Math.max(p.steps.at(-1)?.level ?? 0, p.flood * 1.1, ...p.floods.map((f) => f.peak));
+export const reaches = (p: Place) => Math.max(p.steps.at(-1)?.level ?? 0, p.flood * 1.1, mostOf(p) ?? 0, ...p.hours.map((h) => h[1]), ...p.floods.map((f) => f.peak));
 /** Places where a study says what each level reaches. */
 export const isStudied = (p: Place) => p.steps.length > 0;

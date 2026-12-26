@@ -200,8 +200,8 @@ export function StateMap({ pins, gauges, now, seen, chosen, cm, told, lit, onCho
       <div className="keys">
         {level && <p><i className="water" />{told}. No pontilhado o estudo oficial acaba, a água não.</p>}
         {sight && <p><i className="sight" />Onde os satélites viram água em maio de 2024</p>}
-        {gauges.length > 0 && !level && <><p><i className="gauge-key" />Régua sem nível de inundação definido</p><p><i className="gauge-key rare" />A mesma, com o rio muito acima do comum</p>{gauges.some((g) => !isSpeaking(g, now)) && <p><i className="gauge-key mute" />Sem leitura agora</p>}</>}
-        {gauges.length > 0 && !far && !level && <p>+2,00 m: diferença para o nível comum</p>}
+        {gauges.length > 0 && !place && <><p><i className="gauge-key" />Régua sem nível de inundação definido</p><p><i className="gauge-key rare" />A mesma, com o rio muito acima do comum</p>{gauges.some((g) => !isSpeaking(g, now)) && <p><i className="gauge-key mute" />Sem leitura agora</p>}</>}
+        {gauges.length > 0 && !far && !level && <p>+2,00 m: quanto a régua está acima do nível comum dela</p>}
         <p className="credit">Ruas e rios: OpenStreetMap. Alagamento: SGB e IPH-UFRGS.</p>
       </div>
     </div>
