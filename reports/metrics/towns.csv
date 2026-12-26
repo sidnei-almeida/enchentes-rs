@@ -9,11 +9,11 @@ Estrela,observation,5,16,12,13.0,10,7,1.4
 Estrela,attention,5,16,12,11.5,8,4,0.8
 Estrela,alarm,5,16,12,10.0,3,0,0.0
 São Sebastião do Caí,observation,6,17,17,15.0,14,12,2.0
-São Sebastião do Caí,attention,6,17,17,12.0,12,10,1.67
+São Sebastião do Caí,attention,6,17,17,13.0,11,10,1.67
 São Sebastião do Caí,alarm,6,17,17,11.0,8,6,1.0
 Montenegro,observation,6,17,17,16.0,16,5,0.83
 Montenegro,attention,6,17,17,15.0,14,4,0.67
 Montenegro,alarm,6,17,17,12.0,9,0,0.0
 all,observation,29,66,62,16.0,54,32,1.1
-all,attention,29,66,62,12.0,44,24,0.83
+all,attention,29,66,62,12.0,43,24,0.83
 all,alarm,29,66,62,11.0,29,9,0.31
