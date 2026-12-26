@@ -23,7 +23,7 @@ from pipeline.towns import LEVELS
 from research.headwaters import basin
 from research.trial import HOURS, TOWNS, YEARS, score, table
 
-MAIN = {"86510000": 0, "86720000": 2, "86879300": 2, "87170000": 1, "87270000": 1}  # the gauge upstream that says most, for the exam without it
+MAIN = {"86510000": 0, "86720000": 2, "86879300": 2, "87170000": 1, "87270000": 1, "87160000": 0}  # the gauge upstream that says most, for the exam without it
 NAMES = ("+ physical", "+ river", "river + trees", "river alone", "together")
 MOMENTS = ((4, 12), (6, 12), (8, 12), (8, 6), (10, 6), (12, 6))  # hours of 2023-09-04 and how far ahead
 
@@ -109,9 +109,9 @@ def fit(job: tuple) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 class Town:
     """Everything known about one town, hour by hour."""
 
-    def __init__(self, code: str, river: dict | None = None, before: dict | None = None) -> None:
+    def __init__(self, code: str, river: dict | None = None, before: dict | None = None, bed: int | None = None) -> None:
         self.code, self.line = code, LEVELS[code][2]
-        data, groups = table(code)
+        data, groups = table(code, bed)
         self.data, water = basin(data, code)
         self.columns = [c for g in ("river", "upstream", "rain", "speeding up", "dams", "dams speeding up") for c in groups.get(g, [])] + water
         self.x = self.data.select(self.columns).to_numpy().astype(float)

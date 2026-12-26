@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
+from pipeline.bed import moved
 from pipeline.next_rain import beside, day_before, likely
 from pipeline.river import AHEAD, NAMES, Curve, River
 from research.physical import load
@@ -27,14 +28,14 @@ def next_hours(rain: np.ndarray, asked: np.ndarray) -> np.ndarray:
     return longer[asked[:, None] + 1 + np.arange(AHEAD)]
 
 
-def one(job: tuple[str, int], keep: dict | None = None) -> tuple[int, dict[str, np.ndarray], float]:
+def one(job: tuple[str, int], keep: dict | None = None, bed: int | None = None) -> tuple[int, dict[str, np.ndarray], float]:
     code, test_year = job
-    data, land = load(code)
+    data, land = load(code, bed)
     level, year = data["truth"].to_numpy().astype(float), data["at"].dt.year().to_numpy()
     now = data[f"now{code}"].to_numpy().astype(float)  # what the gauge said at once, up to two hours old
-    river, curve = River(land.gauges, land.area, land.distance), Curve(code, range(2018, test_year), float(land.area.sum()))
+    river, curve = River(land.gauges, land.area, land.distance), Curve(code, range(2018, test_year), float(land.area.sum()), moved(code, bed))
     kept, p, miss = Path(f"data/river-{code}.npz"), None, np.nan
-    if kept.exists():
+    if kept.exists() and not bed:
         with np.load(kept) as saved:
             p = saved.get(f"past|{test_year}|p")
     if p is None:  # very different numbers explain the past equally well, so several fits speak together

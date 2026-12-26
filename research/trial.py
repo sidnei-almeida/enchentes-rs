@@ -15,6 +15,7 @@ from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.linear_model import Ridge
 from sklearn.preprocessing import StandardScaler
 
+from pipeline.bed import today
 from pipeline.towns import LEVELS
 from research.counting import floods, leads, wrong
 
@@ -25,6 +26,7 @@ TOWNS = {
     "86720000": ("Encantado", ["86472000", "86472600", "86510000"], TAQUARI_RAIN, "taquari"),
     "86879300": ("Estrela", ["86472000", "86510000", "86720000", "86780000"], TAQUARI_RAIN, "taquari"),
     "87170000": ("São Sebastião do Caí", ["87150000", "87160000", "87168000", "87230000"], CAI_RAIN, "cai"),
+    "87160000": ("Nova Palmira", ["87150000", "87168000"], CAI_RAIN, "cai"),
     "87270000": ("Montenegro", ["87160000", "87170000", "87230000"], CAI_RAIN, "cai"),
 }
 HOURS = tuple(int(h) for h in os.environ.get("HOURS", "6 12").split())  # the official forecast speaks of 4, 6 and 10: see research/official.py
@@ -32,14 +34,17 @@ YEARS = range(2021, 2027)
 LAST = datetime(2026, 12, 25)  # the last hour of the table; the live forecast moves it (pipeline/live.py)
 
 
-def table(code: str) -> tuple[pl.DataFrame, dict[str, list[str]]]:
-    """One row an hour with what was known then, and the columns that each source brings."""
+def table(code: str, bed: int | None = None) -> tuple[pl.DataFrame, dict[str, list[str]]]:
+    """One row an hour with what was known then, and the columns that each source brings.
+
+    With `bed`, old readings are told as the gauges read today, on the bed known at the start of that year.
+    """
     _, above, rain, valley = TOWNS[code]
     hourly = pl.read_parquet("data/hourly.parquet")
     grid = pl.DataFrame({"at": pl.datetime_range(pl.datetime(2018, 6, 1), LAST, "1h", eager=True)})
 
     def join(frame: pl.DataFrame, gauge: str, column: str) -> pl.DataFrame:
-        part = hourly.filter(code=gauge).select("at", pl.col(column).alias(f"{column}{gauge}"))
+        part = today(gauge, bed, hourly.filter(code=gauge)).select("at", pl.col(column).alias(f"{column}{gauge}"))
         return frame.join(part, on="at", how="left")
 
     grid = join(grid, code, "truth")

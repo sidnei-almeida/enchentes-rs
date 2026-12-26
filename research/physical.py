@@ -20,13 +20,14 @@ LAND = {
     "86720000": [("near", 2467, 30), ("middle", 2332, 95), ("upper", 5272, 170), ("far", 9267, 290)],
     "86879300": [("near", 2866, 30), ("middle", 4394, 95), ("upper", 3373, 170), ("far", 13343, 310)],
     "87170000": [("near", 1298, 30), ("middle", 1751, 90)],
+    "87160000": [("near", 1227, 20), ("middle", 808, 70)],
     "87270000": [("near", 1413, 30), ("middle", 2798, 95), ("upper", 811, 140)],
 }
 AHEAD = range(1, 25)
 
 
-def load(code: str) -> tuple[pl.DataFrame, Watershed]:
-    data, _ = table(code)
+def load(code: str, bed: int | None = None) -> tuple[pl.DataFrame, Watershed]:
+    data, _ = table(code, bed)
     bands = [b for b, _, _ in LAND[code]]
     rain = data.select("at").join(pl.read_parquet("data/basin-rain.parquet").filter(code=code).unique("at"), on="at", how="left")
     gauges = live_rain(data, code).select(bands).fill_null(0).to_numpy().astype(float)
@@ -45,13 +46,13 @@ def speak(land: Watershed, p: np.ndarray, line: np.ndarray) -> dict[str, np.ndar
     return {"now": said[0], "top": np.max([said[h] for h in AHEAD], 0)} | {f"h{h}": said[h] for h in HOURS}
 
 
-def one(job: tuple[str, str, int]) -> tuple[str, dict[str, np.ndarray]]:
+def one(job: tuple[str, str, int], bed: int | None = None) -> tuple[str, dict[str, np.ndarray]]:
     code, mode, test_year = job
-    data, land = load(code)
+    data, land = load(code, bed)
     level, year = data["truth"].to_numpy().astype(float), data["at"].dt.year().to_numpy()
     kept = Path(f"data/physical-{code}.npz")
     key = f"{mode}|{test_year}"
-    if kept.exists() and f"{key}|p" in (saved := np.load(kept)):  # the fit does not depend on the gauges
+    if not bed and kept.exists() and f"{key}|p" in (saved := np.load(kept)):  # the fit does not depend on the gauges
         p, line = saved[f"{key}|p"].astype(float), saved[f"{key}|line"].astype(float)
     else:
         p, line = land.fit(level, year < test_year if mode == "past" else year != test_year)

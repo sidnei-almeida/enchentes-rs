@@ -6,6 +6,7 @@ into a channel made of stretches of about 40 km. Flow and level are linked by th
 At the hour of a forecast the water in the channel is scaled to agree with the reading of the town.
 """
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -97,9 +98,11 @@ def _run(rain, after, seen, asked, area, length, away, above, band_of, first, p)
 class Curve:
     """Level to flow and back, from the pairs that ANA published in some years, going on beyond the last one."""
 
-    def __init__(self, code: str, years: range, area: float) -> None:
+    def __init__(self, code: str, years: range, area: float, since: datetime | None = None) -> None:
         files = [f for y in years if (f := Path(f"data/raw/{code}-{y}.parquet")).exists()]
-        read = pl.concat([pl.read_parquet(f, columns=["level", "flow"]) for f in files]).filter(pl.col("level") > 0)
+        read = pl.concat([pl.read_parquet(f, columns=["at", "level", "flow"]) for f in files]).filter(pl.col("level") > 0)
+        if since:  # only the bed of today
+            read = read.filter(pl.col("at") >= since)
         pairs = read.drop_nulls().filter(pl.col("flow") > 0)
         table = pairs.with_columns(level=(pl.col("level") / 10).round() * 10).group_by("level").agg(pl.col("flow").median(), n=pl.len()).filter(pl.col("n") > 1).sort("level")
         self.level, self.flow = table["level"].to_numpy(), np.maximum.accumulate(table["flow"].to_numpy())
