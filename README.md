@@ -2,13 +2,13 @@
 
 River level forecasts and flood warnings for the Taquari and Caí valleys, in Rio Grande do Sul, Brazil, from open data.
 
-This is an independent study. It does not replace the alerts of Defesa Civil.
+This is an independent study. It does not replace the alerts of Defesa Civil. It is an aid for whoever watches the river: a warning says where to look, and a person checks the readings before acting.
 
 ![Six floods as they were forecast twelve hours before](reports/figures/04-six-floods.png)
 
 ## Results
 
-Five towns, 2021 to 2026. Every year is forecast only with what was learned from the years before it.
+Muçum, Encantado, Estrela, São Sebastião do Caí and Montenegro, 2021 to 2026. Every year is forecast only with what was learned from the years before it.
 
 | Level of warning | Floods warned 3 hours or more before | Half of them with at least | False warnings per town per year |
 |---|---|---|---|
@@ -17,6 +17,18 @@ Five towns, 2021 to 2026. Every year is forecast only with what was learned from
 | Alarm | 62 of 66 | 11 hours | 0.3 |
 
 The four floods missed are those of Estrela in 2022, when its gauge had little history to learn from.
+
+### Nova Palmira
+
+A small town high up the Caí, where the water comes fast. Its own model joined on 26 December 2026 and is counted apart, 2021 to 2026:
+
+| Level of warning | Floods warned 3 hours or more before | Half of them with at least | False warnings per year |
+|---|---|---|---|
+| Observation | 12 of 12 | 21 hours | 5.0 |
+| Attention | 12 of 12 | 9 hours | 4.7 |
+| Alarm | 12 of 12 | 7 hours | 1.5 |
+
+It warns falsely more often than the other towns: a warning here is a call to look at the river, not a certainty. With its gauge silent for a day it still warns the 12.
 
 ### Beside the official forecast
 
