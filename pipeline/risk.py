@@ -17,22 +17,30 @@ import rasterio
 import shapely
 from rasterio.features import rasterize
 from rasterio.warp import Resampling, reproject
-from scipy.ndimage import binary_erosion, map_coordinates
+from scipy.ndimage import binary_erosion, map_coordinates, minimum_filter
 from sklearn.neighbors import KNeighborsRegressor
 
 ROOT, STEP = Path("data/risco"), 1 / 3600
 KINDS = ("home", "school", "health")
 FIRST = 10  # homes wet at the official flood level: what the outlines show in the three towns that have them
 RANGE = (-0.10, 0.20)  # from the exam
-# gauge, municipality, box, official flood level, peak of May 2024 (cm), folder of outlines, how many of the survey's flood marks (column of the height)
+DRAWN = 0.15  # how far an outline is from what the satellites saw at the peak of 2024, in the worst of the two towns that have both
+SEEN, SIMULATED = "rhguaiba_planet-skysat_inundacao_obs_20240506", "rhguaiba_hecras_inundacao_simulada_550cm"
+# gauge, municipality, box, official flood level, peak of May 2024 (cm, levelled by the Survey), folder of outlines, flood marks to use.
+# The marks judge the satellites: in Encantado and Lajeado the edge they saw runs along the marks. In Muçum it falls short of 11 of 12, so
+# there the marks give the water, the satellites the least and the simulation, which goes past all 12, the most.
 TOWNS = {
     "Muçum": ("86510000", "4312609", (-51.92, -29.20, -51.82, -29.12), 1800, 2600, None, ("MCM", -3)),
-    "Encantado": ("86720000", "4306809", (-51.92, -29.28, -51.82, -29.18), 1200, 2314, None, ("MCE", -3)),
+    "Encantado": ("86720000", "4306809", (-51.92, -29.28, -51.82, -29.18), 1200, 2314, None, None),
     "Estrela": ("86879300", "4307807", (-52.00, -29.55, -51.88, -29.42), 1900, 3367, None, None),
     "Lajeado": ("86879300", "4311403", (-52.05, -29.55, -51.93, -29.42), 1900, 3367, "86879300-lajeado", None),
-    "São Sebastião do Caí": ("87170000", "4319505", (-51.44, -29.65, -51.32, -29.53), 1050, 1760, "87170000-são", None),
+    "São Sebastião do Caí": ("87170000", "4319505", (-51.44, -29.65, -51.32, -29.53), 1050, 1751, "87170000-são", None),
     "Montenegro": ("87270000", "4312401", (-51.52, -29.76, -51.40, -29.64), 600, 1002, "87270000-montenegro", None),
 }
+
+# Nova Palmira is countryside: nothing was drawn or seen there, so the homes within REACH km of the gauge are held against the river beside them.
+RURAL = ("Nova Palmira", "87160000", (-51.24, -29.39, -51.14, -29.28), (-51.18889, -29.33556), 470, 1078, 21)
+REACH, DOUBT = 3, 300  # km; cm, what the terrain missed at the marks of the other valley
 
 
 def addresses(town: str) -> pl.DataFrame:
@@ -75,10 +83,10 @@ def at(grid: np.ndarray, frame: rasterio.Affine, lon: np.ndarray, lat: np.ndarra
     return map_coordinates(grid, ((lat - frame.f) / frame.e - 0.5, (lon - frame.c) / frame.a - 0.5), order=1, mode="nearest")
 
 
-def seen(box: tuple) -> list:
-    """The land under water in May 2024, seen from satellites (UFRGS)."""
+def flooded(box: tuple, layer: str = SEEN) -> list:
+    """The land under water in May 2024 (UFRGS), as seen from satellites or as simulated."""
     base, shapes = sqlite3.connect(f"file:{ROOT}/zenodo/cheias_v12.gpkg?mode=ro", uri=True), []
-    for (blob,) in base.execute('select geom from "rhguaiba_planet-skysat_inundacao_obs_20240506"'):
+    for (blob,) in base.execute(f'select geom from "{layer}"'):
         shape = shapely.from_wkb(blob[8 + {0: 0, 1: 32, 2: 48, 3: 48, 4: 64}[(blob[3] >> 1) & 7]:])
         if shape.intersects(shapely.box(*box)):
             shapes.append(shapely.make_valid(shape))
@@ -96,6 +104,12 @@ def marks(prefix: str, column: int, box: tuple) -> np.ndarray:
     return np.array(found)
 
 
+def under(lon: np.ndarray, lat: np.ndarray, shapes: list) -> np.ndarray:
+    wet = np.zeros(len(lon), bool)
+    wet[np.unique(shapely.STRtree(shapely.points(lon, lat)).query(shapes, predicate="intersects")[1])] = True
+    return wet
+
+
 def over(name: str) -> tuple[np.ndarray, int]:
     """Height of each address over the water of May 2024, and how many homes that water reached."""
     _, town, box, _, _, _, survey = TOWNS[name]
@@ -109,7 +123,7 @@ def over(name: str) -> tuple[np.ndarray, int]:
         rise = height - water - np.median(at(grid, frame, known[:, 0], known[:, 1]) - known[:, 2])
         reached = rise <= 0
     else:
-        shapes = seen(box)
+        shapes = flooded(box)
         wet = rasterize(shapes, out_shape=grid.shape, transform=frame) > 0
         slope = np.hypot(*np.gradient(grid))
         row, col = np.where(wet & ~binary_erosion(wet) & (slope < 4) & np.isfinite(grid))
@@ -120,19 +134,29 @@ def over(name: str) -> tuple[np.ndarray, int]:
             miss = np.abs(z - plane(row, col) @ fit)
             weight = np.sqrt(1 / np.maximum(1, miss / (1.3 * 1.48 * np.median(miss))))
         rise = height - plane((lat - frame.f) / frame.e - 0.5, (lon - frame.c) / frame.a - 0.5) @ fit
-        reached = np.zeros(len(lon), bool)
-        reached[np.unique(shapely.STRtree(shapely.points(lon, lat)).query(shapes, predicate="intersects")[1])] = True
+        reached = under(lon, lat, shapes)
     out = (lon < box[0]) | (lon > box[2]) | (lat < box[1]) | (lat > box[3])
     return np.where(out, np.inf, rise), int((reached & home & ~out).sum())
 
 
 def reckoned(name: str):
-    """From the terrain: the first homes at the official flood level, the homes of May 2024 at its peak, the terrain in between."""
-    _, town, _, flood, peak, _, _ = TOWNS[name]
+    """From the terrain: the first homes at the official flood level, the homes of May 2024 at its peak, the terrain in between.
+    Gives what is wet at a level: as reckoned, at least and at most."""
+    _, town, box, flood, peak, _, survey = TOWNS[name]
     rise, reached = over(name)
-    order = np.sort(rise[(addresses(town)["kind"] == "home").to_numpy()])
-    low, high = order[FIRST - 1], order[reached - 1]
-    return lambda level: rise <= low + (high - low) * (level - flood) / (peak - flood)
+    known, tops = addresses(town), [reached] * 3
+    home = (known["kind"] == "home").to_numpy()
+    if survey:
+        lon, lat = known["lon"].to_numpy(), known["lat"].to_numpy()
+        tops[1:] = [int((under(lon, lat, flooded(box, layer)) & home & np.isfinite(rise)).sum()) for layer in (SEEN, SIMULATED)]
+    order = np.sort(rise[home])
+    low, highs = order[FIRST - 1], [order[top - 1] for top in tops]
+
+    def wet(level: float, side: int = 0) -> np.ndarray:
+        moved = level + (0, *RANGE)[side] * (peak - flood)
+        return rise <= low + (highs[side] - low) * (moved - flood) / (peak - flood)
+
+    return wet
 
 
 def misses(name: str) -> dict[int, float]:
@@ -145,13 +169,47 @@ def misses(name: str) -> dict[int, float]:
 
 
 def table(name: str) -> pl.DataFrame:
-    gauge, town, _, flood, peak, folder, _ = TOWNS[name]
-    kind, row = addresses(town)["kind"].to_numpy(), {"town": name, "gauge": gauge}
-    count = lambda wet, what: int((wet & (kind == what)).sum())
-    if folder:
-        return pl.DataFrame([row | {"level": level, "source": "outline", **{f"{k}{side}": count(wet, k) for k in KINDS for side in ("", "_low", "_high")}} for level, wet in drawn(name).items()])
-    wet, way = reckoned(name), peak - flood
-    return pl.DataFrame([row | {"level": level, "source": "terrain", **{f"{k}{side}": count(wet(level + shift * way), k) for k in KINDS for side, shift in (("", 0), ("_low", RANGE[0]), ("_high", RANGE[1]))}} for level in range(flood, peak + 100, 50)])
+    gauge, town, box, flood, peak, folder, _ = TOWNS[name]
+    known = addresses(town)
+    kind, rows = known["kind"].to_numpy(), []
+
+    def add(level: int, source: str, best: np.ndarray, least: np.ndarray | None = None, most: np.ndarray | None = None, excess: float = 1 + DRAWN) -> None:
+        row = {"town": name, "gauge": gauge, "level": level, "source": source}
+        for k in KINDS:
+            n = int((best & (kind == k)).sum())
+            row |= {k: n, f"{k}_low": round(n * (1 - DRAWN)) if least is None else int((least & (kind == k)).sum()), f"{k}_high": round(n * excess + 0.49) if most is None else int((most & (kind == k)).sum())}
+        rows.append(row)
+
+    if not folder:
+        wet = reckoned(name)
+        for level in range(flood, peak + 100, 50):
+            add(level, "terrain", *(wet(level, side) for side in range(3)))
+        return pl.DataFrame(rows)
+    maps, lon, lat, home = drawn(name), known["lon"].to_numpy(), known["lat"].to_numpy(), kind == "home"
+    # Where the simulation of May 2024 reaches more homes than the outline, the most grows towards it: too few is the dangerous mistake.
+    excess = max(1 + DRAWN, (under(lon, lat, flooded(box, SIMULATED)) & home).sum() / max(1, (maps[min(maps, key=lambda k: abs(k - peak))] & home).sum()))
+    for level, wet in maps.items():
+        add(level, "outline", wet, excess=1 + DRAWN + (excess - 1 - DRAWN) * min(1, max(0, (level - flood) / (peak - flood))))
+    top = max(maps)
+    if peak > top + 25:  # the outlines end below the peak of 2024: from there on, up to what the satellites saw
+        seen, rise = under(lon, lat, flooded(box)), over(name)[0]
+        more = seen & ~maps[top] & np.isfinite(rise)
+        for level in range(top + 50, peak + 50, 50):
+            add(level, "satellite", maps[top] | (more & (rise <= np.quantile(rise[more], min(1, (level - top) / (peak - top))))))
+    return pl.DataFrame(rows)
+
+
+def countryside() -> pl.DataFrame:
+    name, gauge, box, (east, north), flood, peak, usual = RURAL
+    known = pl.read_parquet(ROOT / "homes.parquet").filter(pl.col("kind").is_in(KINDS) & pl.col("lon").is_between(box[0], box[2]) & pl.col("lat").is_between(box[1], box[3]))
+    known = known.filter(((pl.col("lon") - east) * 97.1).pow(2) + ((pl.col("lat") - north) * 111.3).pow(2) < REACH**2)
+    grid, frame = ground(box)
+    beside = minimum_filter(grid, 31)
+    at_gauge = beside[int((north - frame.f) / frame.e), int((east - frame.c) / frame.a)]
+    lon, lat, kind = known["lon"].to_numpy(), known["lat"].to_numpy(), known["kind"].to_numpy()
+    river = at(beside, frame, lon, lat)
+    rise = np.where(river < at_gauge + 8, at(grid, frame, lon, lat) - river, np.inf) * 100 + usual
+    return pl.DataFrame([{"town": name, "gauge": gauge, "level": level, "source": "countryside", **{f"{k}{side}": int(((rise <= level + shift) & (kind == k)).sum()) for k in KINDS for side, shift in (("", 0), ("_low", -DOUBT), ("_high", DOUBT))}} for level in [flood, *range(500, peak + 100, 50)]])
 
 
 def exam() -> None:
@@ -168,7 +226,7 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["exam"]:
         exam()
     else:
-        whole = pl.concat([table(name) for name in TOWNS])
+        whole = pl.concat([*(table(name) for name in TOWNS), countryside()])
         whole.write_csv("data/risk.csv")
-        for name in ("Muçum", "Encantado", "Estrela"):
+        for name in ("Muçum", "Encantado", "Estrela", "São Sebastião do Caí", "Nova Palmira"):
             print(name, [(r["level"], r["home_low"], r["home"], r["home_high"]) for r in whole.filter(pl.col("town") == name).iter_rows(named=True)][::2])
