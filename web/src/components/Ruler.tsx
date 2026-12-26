@@ -8,15 +8,15 @@ import { spread, useSize } from "./ui";
 const MONTH = new Intl.DateTimeFormat("pt-BR", { month: "short", year: "numeric", timeZone: "America/Sao_Paulo" });
 
 /** The river's own ruler, standing in the water: the level now, the marks that matter and how high the great floods came. */
-export function Ruler({ place, cm, mute, ahead, onMove }: { place: Place; cm: number | null; /** The gauge fell silent: this was its last level. */ mute?: boolean; /** What the forecast says of the next 12 hours: likely and at most. */ ahead?: [number, number] | null; onMove?: (cm: number) => void }) {
+export function Ruler({ place, cm, mute, ahead, onMove }: { place: Place; cm: number | null; /** The gauge fell silent: this was its last level. */ mute?: boolean; /** What the forecast says: likely and at most. */ ahead?: [number, number] | null; onMove?: (cm: number) => void }) {
   const [box, { width, height, unit }] = useSize<HTMLDivElement>();
-  const lowest = Math.min(place.attention, ...place.hours.map((h) => h[1])), bottom = Math.max(0, Math.floor((lowest - 150) / 500) * 500), top = Math.ceil((reaches(place) + 60) / 100) * 100;
+  const lowest = Math.min(place.attention ?? place.flood, ...place.hours.map((h) => h[1])), bottom = Math.max(0, Math.floor((lowest - 150) / 500) * 500), top = Math.ceil((reaches(place) + 60) / 100) * 100;
   const pad = 14 * unit, inner = height - pad * 2, y = (v: number) => pad + inner * (1 - (v - bottom) / (top - bottom));
   const post = { x: 34 * unit, w: 44 * unit }, right = post.x + post.w, per = inner / ((top - bottom) / 100), every = per > 17 * unit ? 1 : per > 9 * unit ? 2 : 5;
   const metresUp = Array.from({ length: (top - bottom) / 100 }, (_, i) => bottom + i * 100);
   const highest = [...place.floods].sort((a, b) => b.peak - a.peak).slice(0, 3);
   const marks = spread([
-    { y: y(place.flood), text: "Inundação", value: place.flood, kind: "flood" }, { y: y(place.alert), text: "Alerta", value: place.alert, kind: "alert" },
+    { y: y(place.flood), text: "Inundação", value: place.flood, kind: "flood" }, ...(place.alert ? [{ y: y(place.alert), text: "Alerta", value: place.alert, kind: "alert" }] : []),
     ...highest.map((f) => ({ y: y(f.peak), text: MONTH.format(f.top).replace(" de ", " ").replace(".", ""), value: f.peak, kind: "past" })),
   ], 15 * unit, height - 6 * unit);
   const from = (e: React.PointerEvent) => { const r = box.current!.getBoundingClientRect(), v = bottom + (1 - (e.clientY - r.top - pad) / inner) * (top - bottom); onMove?.(Math.round(Math.min(top, Math.max(bottom, v)) / 10) * 10); };

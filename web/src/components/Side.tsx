@@ -1,8 +1,8 @@
 "use client";
 
-import { ago, count, decimal, metres, rate, span, speedOf } from "@/lib/format";
-import { gradeOf, GRADES, isFresh, levelOf, MEANS, mostOf, NAMES, outlines, share, silence, stepAt, summary, type Grade } from "@/lib/risk";
-import type { Place, Warning } from "@/lib/types";
+import { ago, count, decimal, metres, rate, signed, span, speedOf } from "@/lib/format";
+import { gradeOf, GRADES, hoursOf, isFresh, isSpeaking, isStudied, levelOf, MEANS, meansOf, mostOf, NAMES, outlines, rareOf, share, silence, stepAt, summary, type Grade } from "@/lib/risk";
+import type { Gauge, Place, Warning } from "@/lib/types";
 import { Ruler } from "./Ruler";
 import { Fact, Scroll } from "./ui";
 
@@ -12,6 +12,7 @@ export const Badge = ({ grade }: { grade: Grade }) => <span className={`badge ${
 /** What the water reaches at a level. The most comes first, the likely count beside it. */
 function Reach({ place, cm, when }: { place: Place; cm: number; /** Of a level that did not come yet. */ when?: string }) {
   const step = stepAt(place, cm);
+  if (!isStudied(place)) return null;
   if (!step || !step.homeHigh) return <Fact label={`Casas alcançadas${when ?? ""}`} big note={`As primeiras casas são alcançadas perto de ${metres(place.flood)}.`}>nenhuma</Fact>;
   return (
     <>
@@ -35,28 +36,29 @@ function Record({ place, only }: { place: Place; only?: Warning }) {
   );
 }
 
-export function Now({ place, now }: { place: Place; now: number }) {
-  const grade = gradeOf(place, now), last = place.hours.at(-1), f = place.forecast, most = mostOf(place), fresh = isFresh(place, now), before = last && place.hours.findLast(([at]) => at <= last[0] - 3 * HOUR);
+export function Now({ place, gauges, now }: { place: Place; gauges: Gauge[]; now: number }) {
+  const feeds = place.feeds.flatMap((code) => gauges.find((g) => g.code === code) ?? []), next = place.forecast?.ahead ?? [], grade = gradeOf(place, now), last = place.hours.at(-1), f = place.forecast, most = mostOf(place), fresh = isFresh(place, now), before = last && place.hours.findLast(([at]) => at <= last[0] - 3 * HOUR);
   const speed = last && before ? (last[1] - before[1]) / ((last[0] - before[0]) / HOUR) : null, over = last && fresh ? last[1] >= place.flood : false, top = Math.max(most ?? 0, fresh ? last![1] : 0), ahead = most !== null && (!last || most > last[1]);
   return (
     <>
       <header><div><h2>{place.name}</h2><p>{place.river}</p></div><Badge grade={grade} /></header>
       <div className="stand">
-        <Ruler place={place} cm={last?.[1] ?? null} mute={!fresh} ahead={f ? [Math.min(f.h12, f.h6), most!] : null} />
+        <Ruler place={place} cm={last?.[1] ?? null} mute={!fresh} ahead={f ? [Math.min(...next.map((a) => a.cm)), most!] : null} />
         <Scroll>
-          <p className="means">{grade === "blind" ? silence(place, now) : MEANS[grade]}</p>
+          <p className="means">{grade === "blind" ? silence(place, now) : meansOf(place, grade)}</p>
           <dl>
             <Fact label={fresh || !last ? "Rio agora" : `Rio ${ago(now - last[0])}`} big note={last ? `${speed === null || !fresh ? "" : `${speedOf(speed)} · `}leitura ${ago(now - last[0])}` : "A régua não está enviando leitura."}>{last ? metres(last[1]) : "sem leitura"}</Fact>
-            {f && <Fact label="Nas próximas 12 horas" note={`Provável em 12 horas ${metres(f.h12)} · previsão feita ${ago(now - f.made)}`}>até {metres(most!)}</Fact>}
-            {last && fresh && <Fact label={over ? "Acima do nível de inundação" : "Falta para inundar"} note={`Inunda em ${metres(place.flood)}`}>{metres(Math.abs(place.flood - last[1]))}</Fact>}
+            {f && <Fact label={`Nas próximas ${hoursOf(place)} horas`} note={`Previsão feita ${ago(now - f.made)}. ${hoursOf(place) > 12 ? "Em cheia, o rio passou deste valor em cerca de 2 de cada 10 vezes" : ""}`}>até {metres(most!)}</Fact>}
+            {f && <table className="record ahead"><thead><tr><th scope="col">Daqui a</th><th scope="col">Provável</th><th scope="col">Pode chegar a</th></tr></thead><tbody>{next.map((a) => <tr key={a.h}><th scope="row">{a.h} horas</th><td className={a.cm >= place.flood ? "over" : ""}>{metres(a.cm)}</td><td className={a.high >= place.flood ? "over" : ""}>{metres(a.high)}</td></tr>)}</tbody></table>}
+            {last && fresh && <Fact label={over ? "Acima do nível de inundação" : "Falta para inundar"} note={`Inunda em ${metres(place.flood)}${place.source === "PRESS" ? ". Nível publicado pela imprensa, sem documento oficial encontrado" : ""}`}>{metres(Math.abs(place.flood - last[1]))}</Fact>}
             {top >= place.flood - 100 && <Reach place={place} cm={top} when={ahead ? ` se chegar a ${metres(top)}` : undefined} />}
             {place.rain24 !== null && <Fact label="Chuva na régua em 24 horas">{decimal(place.rain24)} mm</Fact>}
           </dl>
-          {place.feeds.length > 0 && (
+          {feeds.length > 0 && (
             <table className="record">
-              <caption>Rio acima, a água que ainda vem</caption>
+              <caption>Réguas que mais ajudam a prever aqui</caption>
               <thead><tr><th scope="col">Régua</th><th scope="col">Nível</th><th scope="col">Últimas 3 h</th></tr></thead>
-              <tbody>{place.feeds.map((g) => <tr key={g.code}><th scope="row">{g.name}<small>{g.river}</small></th><td>{g.last ? metres(g.last[1]) : "—"}</td><td>{g.speed === null ? "—" : rate(g.speed)}</td></tr>)}</tbody>
+              <tbody>{feeds.map((g) => <tr key={g.code}><th scope="row">{g.name}<small>{g.river}</small></th><td>{g.last && isSpeaking(g, now) ? metres(g.last[1]) : "—"}</td><td>{g.speed === null || !isSpeaking(g, now) ? "—" : rate(g.speed)}</td></tr>)}</tbody>
             </table>
           )}
           <Record place={place} only={f?.warning} />
@@ -91,12 +93,13 @@ export function Rise({ place, cm, onMove, onNow }: { place: Place; cm: number; o
 }
 
 /** Nothing chosen: where to look first with the evidence, or the place closest to its flood level, and what each colour means. */
-export function Overview({ places, now, onChoose }: { places: Place[]; now: number; onChoose: (slug: string) => void }) {
+export function Overview({ places, gauges, now, onChoose }: { places: Place[]; gauges: Gauge[]; now: number; onChoose: (slug: string) => void }) {
   const rank = (p: Place) => GRADES.indexOf(gradeOf(p, now)), near = (p: Place) => share(p, Math.max(mostOf(p) ?? 0, p.hours.at(-1)?.[1] ?? 0));
   const warned = places.filter((p) => gradeOf(p, now) !== "none").sort((a, b) => rank(a) - rank(b) || near(b) - near(a)), shown = warned.length ? warned : [...places].sort((a, b) => near(b) - near(a)).slice(0, 1);
+  const own = new Set(places.map((p) => p.gauge)), others = gauges.filter((g) => !own.has(g.code) && isSpeaking(g, now)), rare = others.filter((g) => rareOf(g) === 2).sort((a, b) => (b.speed ?? 0) - (a.speed ?? 0));
   return (
     <>
-      <header><div><h2>{summary(places.map((p) => gradeOf(p, now)))}</h2><p>Vale do Taquari e Vale do Caí</p></div></header>
+      <header><div><h2>{summary(places.map((p) => gradeOf(p, now)))}</h2><p>{places.length} lugares com nível de inundação definido e mais {others.length} réguas falando agora</p></div></header>
       <Scroll>
         <h3>{warned.length ? "Onde olhar primeiro" : "Mais perto de inundar"}</h3>
         <ul className="first">
@@ -105,11 +108,12 @@ export function Overview({ places, now, onChoose }: { places: Place[]; now: numb
             return (
               <li key={p.slug}><button type="button" onClick={() => onChoose(p.slug)}>
                 <span><b>{p.name}</b><Badge grade={grade} /></span>
-                <em>{grade === "blind" ? silence(p, now) : `${levelOf(p, now)} agora, até ${metres(most!)} em 12 horas; inunda em ${metres(p.flood)}.${step?.homeHigh ? ` Se chegar lá, até ${count(step.homeHigh)} casas.` : ""}`}</em>
+                <em>{grade === "blind" ? silence(p, now) : `${levelOf(p, now)} agora${most === null ? "" : `, até ${metres(most)} em ${hoursOf(p)} horas`}; inunda em ${metres(p.flood)}.${step?.homeHigh ? ` Se chegar lá, até ${count(step.homeHigh)} casas.` : ""}`}</em>
               </button></li>
             );
           })}
         </ul>
+        {rare.length > 0 && <table className="record rare"><caption>Sem nível de inundação definido, mas muito acima do comum</caption><thead><tr><th scope="col">Régua</th><th scope="col">Acima do comum</th><th scope="col">Últimas 3 h</th></tr></thead><tbody>{rare.slice(0, 8).map((g) => <tr key={g.code}><th scope="row">{g.name}<small>{g.river}, {g.town}</small></th><td>{signed(g.last![1] - g.marks![0])}</td><td>{g.speed === null ? "—" : rate(g.speed)}</td></tr>)}</tbody></table>}
         <h3>O que cada aviso quer dizer</h3>
         <ul className="legend">{GRADES.map((g) => <li key={g}><Badge grade={g} /><p>{MEANS[g]}</p></li>)}</ul>
         <p className="hint">Este painel é um apoio para quem acompanha o rio. O aviso diz onde olhar; uma pessoa confere os dados antes de agir. Ele não substitui a Defesa Civil: em emergência, ligue 199.</p>

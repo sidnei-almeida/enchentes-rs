@@ -31,17 +31,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - run: uv run --frozen --no-dev python -W ignore -m pipeline.live base state log ${{ github.event_name == 'workflow_dispatch' && 'now' || '' }}
-      - run: |
+      # The other rivers of the state, and the last days of every gauge for the screen.
+      - if: ${{ !cancelled() }}
+        run: uv run --frozen --no-dev python -W ignore -m pipeline.state_live base state log
+      - if: ${{ !cancelled() }}
+        run: |
           cd log
           git add -A
           git diff --cached --quiet && exit 0
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Forecast of $(TZ=America/Sao_Paulo date +'%Y-%m-%d %H:%M')"
           git push -q
       # What the dashboard shows. After the log is safe, and the readings come even if the forecast failed.
-      - run: uv run --frozen --no-dev python -m pipeline.store live log
+      - if: ${{ !cancelled() }}
+        run: uv run --frozen --no-dev python -m pipeline.store live log
         env:
           NEON_URL: ${{ secrets.NEON_URL }}
       - if: ${{ !cancelled() }}
-        run: uv run --frozen --no-dev python -m pipeline.store now
+        run: uv run --frozen --no-dev python -m pipeline.store now state/now.parquet
         env:
           NEON_URL: ${{ secrets.NEON_URL }}

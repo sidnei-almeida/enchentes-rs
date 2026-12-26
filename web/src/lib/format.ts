@@ -4,6 +4,9 @@ const clock = new Intl.DateTimeFormat("pt-BR", { timeZone: TZ, hour: "2-digit", 
 const week = new Intl.DateTimeFormat("pt-BR", { timeZone: TZ, weekday: "short", day: "2-digit" }), long = new Intl.DateTimeFormat("pt-BR", { timeZone: TZ, day: "numeric", month: "long", year: "numeric" });
 
 export const metres = (cm: number, fine = true) => `${(fine ? two : one).format(cm / 100)} m`;
+/** How far a level is from the usual one: +2,30 m. */
+export const signed = (cm: number) => `${cm < 0 ? "−" : "+"}${two.format(Math.abs(cm) / 100)} m`;
+export const against = (cm: number) => `${two.format(Math.abs(cm) / 100)} m ${cm < 0 ? "abaixo" : "acima"} do nível comum`;
 export const count = (n: number) => whole.format(n);
 export const decimal = (n: number) => one.format(n);
 export const hourOf = (at: number) => clock.format(at);

@@ -65,7 +65,7 @@ def drainage(points: dict[str, tuple[float, float]]) -> tuple[dict, dict[str, in
     return basins, home, above
 
 
-def weights(lat: np.ndarray, lon: np.ndarray, points: dict[str, tuple[float, float]] = POINTS) -> dict[str, dict[str, np.ndarray]]:
+def weights(lat: np.ndarray, lon: np.ndarray, points: dict[str, tuple[float, float]] = POINTS, bands: dict[str, tuple[int, int]] = BANDS) -> dict[str, dict[str, np.ndarray]]:
     """Share of each rain cell in each band of each town."""
     if KEPT.exists() and points is POINTS:  # the live forecast carries the answer and not the 100 MB of drainage
         with np.load(KEPT) as kept:
@@ -83,20 +83,20 @@ def weights(lat: np.ndarray, lon: np.ndarray, points: dict[str, tuple[float, flo
         cells[basin] = np.unique(hits // len(dx), return_counts=True)
     out = {}
     for code in home:
-        out[code] = {name: np.zeros(len(lat)) for name in BANDS}
+        out[code] = {name: np.zeros(len(lat)) for name in bands}
         for basin in above[code]:
             far = basins[basin][1] - basins[home[code]][1]
-            band = next(n for n, (a, b) in BANDS.items() if a <= max(far, 0) < b)
+            band = next(n for n, (a, b) in bands.items() if a <= max(far, 0) < b)
             which, count = cells[basin]
             out[code][band][which] += count / len(dx)
     return out
 
 
-def build(points: dict[str, tuple[float, float]], out: Path) -> None:
+def build(points: dict[str, tuple[float, float]], out: Path, bands: dict[str, tuple[int, int]] = BANDS) -> None:
     """Satellite rain of each band of each point, hour by hour."""
     files = sorted(Path("data/satellite").glob("????-??.npz"))
     first = np.load(files[0])
-    share = weights(first["lat"], first["lon"], points)
+    share = weights(first["lat"], first["lon"], points, bands)
     # One column for each band of each point, so that a month is a single product.
     columns = np.column_stack([w for bands in share.values() for w in bands.values()]).astype(np.float32)
     least, names = 0.5 * np.maximum(columns.sum(0), 1e-9), list(next(iter(share.values())))

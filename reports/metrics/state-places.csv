@@ -1,0 +1,53 @@
+town,warning,years,floods,warned,median_hours,false_warnings,false_per_year
+Iraí,alarm,5,18,10,4.0,14,2.8
+Iraí,attention,5,18,18,37.5,57,11.4
+Tiradentes do Sul,alarm,5,1,1,28.0,1,0.2
+Tiradentes do Sul,attention,5,1,1,37.0,4,0.8
+Porto Mauá,alarm,5,11,11,31.0,6,1.2
+Porto Mauá,attention,5,11,11,43.0,20,4.2
+Porto Lucena,alarm,5,2,2,46.5,1,0.2
+Porto Lucena,attention,5,2,2,47.5,6,1.3
+Garruchos,alarm,5,4,4,47.5,6,1.2
+Garruchos,attention,5,4,4,48.0,11,2.3
+São Borja,alarm,5,18,18,42.5,9,1.8
+São Borja,attention,5,18,18,48.0,16,3.2
+Itaqui,alarm,5,11,11,47.0,12,2.4
+Itaqui,attention,5,11,11,48.0,21,4.2
+Uruguaiana,alarm,5,14,14,46.5,7,1.4
+Uruguaiana,attention,5,14,14,48.0,17,3.4
+Dom Pedrito,alarm,2,1,1,24.0,8,4.0
+Dom Pedrito,attention,2,1,1,48.0,12,6.0
+Rosário do Sul,alarm,5,4,4,33.0,5,1.0
+Rosário do Sul,attention,5,4,4,46.5,8,1.6
+Manoel Viana,alarm,5,5,5,38.0,2,0.4
+Manoel Viana,attention,5,5,5,48.0,3,0.6
+Alegrete,alarm,5,12,12,35.5,6,1.2
+Alegrete,attention,5,12,12,47.0,35,7.0
+Passo Mariano Pinto,alarm,4,2,2,47.0,1,0.2
+Passo Mariano Pinto,attention,4,2,2,48.0,3,0.8
+Quaraí,alarm,5,7,7,30.0,8,1.6
+Quaraí,attention,5,7,7,34.0,22,4.4
+Dona Francisca,alarm,5,13,10,10.0,14,2.8
+Dona Francisca,attention,5,13,13,39.0,45,9.0
+Rio Pardo,alarm,5,1,1,43.0,0,0.0
+Rio Pardo,attention,5,1,1,48.0,2,0.4
+Triunfo,alarm,2,5,5,48.0,1,0.4
+Triunfo,attention,2,5,5,48.0,7,2.8
+Campo Bom,alarm,5,12,12,38.5,11,2.2
+Campo Bom,attention,5,12,12,48.0,29,5.8
+São Leopoldo,alarm,5,11,11,29.0,2,0.4
+São Leopoldo,attention,5,11,11,48.0,10,2.0
+Gravataí,alarm,5,7,7,31.0,5,1.0
+Gravataí,attention,5,7,7,47.0,9,1.8
+Porto Alegre,alarm,4,4,2,7.0,2,0.5
+Porto Alegre,attention,4,4,4,41.5,5,1.3
+Santa Tereza,alarm,2,2,2,10.0,3,1.5
+Santa Tereza,attention,2,2,2,14.5,10,5.0
+Bom Retiro do Sul,alarm,4,11,10,21.0,6,1.6
+Bom Retiro do Sul,attention,4,11,10,33.0,25,6.8
+Porto Mariante,alarm,4,7,7,28.0,5,1.4
+Porto Mariante,attention,4,7,7,30.0,11,3.0
+Taquari,alarm,4,9,9,36.0,4,1.1
+Taquari,attention,4,9,9,37.0,11,2.9
+Costa do Cadeia,alarm,5,8,8,22.5,2,0.4
+Costa do Cadeia,attention,5,8,8,41.5,22,4.8

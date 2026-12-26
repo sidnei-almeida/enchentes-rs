@@ -1,8 +1,8 @@
 """Draws what the map of the dashboard needs, small enough for a phone: web/public/map/.
 
-valleys.json has rivers and municipal borders, beds.json the rivers in their real width; <slug>/streets.json the streets of a place;
+state.json has the state, its towns, lagoons and rivers, beds.json the rivers in their real width; <slug>/streets.json the streets of a place;
 <slug>/<level>.json the flooded land at each level where the Geological Survey drew it, with its shore apart from the line where the study
-ends; and <slug>/2024.json what the satellites saw in May 2024. Run: python -m pipeline.shapes [valleys | beds | a town ...]
+ends; and <slug>/2024.json what the satellites saw in May 2024. Run: python -m pipeline.shapes [state | beds | a town ...]
 """
 import json
 import sys
@@ -18,10 +18,9 @@ from pipeline.risk import ROOT, TOWNS, flooded
 from pipeline.store import PLACES
 from pipeline.streets import MAIN, lines
 
-OUT, VIEW = Path("web/public/map"), (-54.0, -30.7, -49.0, -27.8)
-GREAT = ("Rio Taquari", "Rio das Antas", "Rio Caí")
-LARGE = ("Rio Guaporé", "Rio Forqueta", "Rio Carreiro", "Rio da Prata", "Rio Cadeia", "Rio Tainhas", "Rio Turvo", "Rio Lajeado Grande")
-NAMED = {"Rio Taquari": (-51.96, -29.70), "Rio das Antas": (-51.20, -28.86), "Rio Caí": (-51.43, -29.80), "Rio Guaporé": (-51.95, -28.95), "Rio Forqueta": (-52.14, -29.28), "Rio Carreiro": (-51.78, -28.93), "Rio da Prata": (-51.50, -28.88), "Rio Cadeia": (-50.90, -29.40)}
+OUT = Path("web/public/map")
+GREAT = ("Rio Taquari", "Rio das Antas", "Rio Caí", "Rio Uruguai", "Rio Jacuí", "Rio Ibicuí", "Rio dos Sinos", "Rio Pelotas")
+SAME = {"Río Uruguay": "Rio Uruguai", "Rio Uruguai / Río Uruguay": "Rio Uruguai", "Río Uruguay / Rio Uruguai": "Rio Uruguai", "Río Cuareim / Rio Quaraí": "Rio Quaraí", "Rio Icamaquá": "Rio Icamaquã"}
 FINE, LEAST = 0.00003, 2e-9  # three metres, and about twenty square metres
 METRE, CUT = 1 / 104_000, 300  # a degree is about that long here; no shore runs straight for this many metres
 BEDS = [ROOT / "agua" / name for name in ("leitos.json", "agua.json", "nova.json")]
@@ -113,28 +112,45 @@ def beds() -> str:
     return f"beds: {(OUT / 'beds.json').stat().st_size // 1000} kB, streets of Nova Palmira {(OUT / 'nova-palmira/streets.json').stat().st_size // 1000} kB"
 
 
-def valleys(borders: Path) -> str:
-    frame, rivers = shapely.box(*VIEW), {}
-    for way in json.loads((ROOT / "rios/rios.json").read_text())["elements"]:
-        rivers.setdefault(way["tags"].get("name", ""), []).append(shapely.LineString([(p["lon"], p["lat"]) for p in way["geometry"]]))
+def state(borders: Path) -> str:
+    """The state, its towns, its lagoons and every river with a name that is long enough to be seen."""
+    everything = [(shapely.make_valid(shape(f["geometry"])), f["properties"]) for f in json.loads(borders.read_text())["features"]]
+    light = shapely.coverage_simplify([g for g, _ in everything], 0.004)  # neighbours keep the same line between them
+    whole = shapely.union_all(light)
+    inside = shapely.buffer(shapely.simplify(whole, 0.02), 0.03)
+    water = []
+    for e in json.loads((ROOT / "estado/lagoas.json").read_text())["elements"]:
+        lines_ = [m["geometry"] for m in e.get("members", []) if m.get("role") != "inner" and "geometry" in m] or ([e["geometry"]] if "geometry" in e else [])
+        full = shapely.union_all(shapely.polygonize([shapely.LineString([(p["lon"], p["lat"]) for p in line]) for line in lines_]).geoms)
+        water.append(shapely.simplify(shapely.difference(full, whole) if full.area > 0.4 else full, 0.0015))
+    rivers: dict = {}
+    for way in json.loads((ROOT / "estado/rios.json").read_text())["elements"]:
+        name = SAME.get(way["tags"]["name"], way["tags"]["name"])
+        rivers.setdefault(name, []).append(shapely.LineString([(p["lon"], p["lat"]) for p in way["geometry"]]))
     drawn = []
+    close = shapely.union_all([shapely.box(lon - 0.14, lat - 0.11, lon + 0.14, lat + 0.11) for *_, lon, lat in PLACES.values()])
     for name, shapes in rivers.items():
-        size = 1 if name in GREAT else 2 if name in LARGE else 3
-        line = shapely.simplify(shapely.line_merge(shapely.union_all(shapes)), 0.00015 if size < 3 else 0.0006)
-        if size < 3 or line.length > 0.12:
-            drawn.append((line, {"t": "river", "n": name, "s": size}))
-        if name in NAMED:
-            drawn.append((shapely.Point(NAMED[name][:2]), {"t": "name", "n": name, "s": size}))
-    towns = [(shape(f["geometry"]), f["properties"]) for f in json.loads(borders.read_text())["features"]]
-    near = [(g, p) for g, p in towns if g.intersects(frame)]
-    light = shapely.coverage_simplify([shapely.make_valid(g) for g, _ in near], 0.002)  # neighbours keep the same line between them
-    edge = [(shapely.set_precision(g, 0.001), {"t": "town", "id": str(p["codarea"])}) for g, (_, p) in zip(light, near, strict=True)]
-    write(OUT / "valleys.json", [*edge, *drawn], 4)
-    return f"valleys: {len(edge)} towns, {len(drawn)} rivers, {(OUT / 'valleys.json').stat().st_size // 1000} kB"
+        for line in _apart(shapely.intersection(shapely.union_all(shapes), inside)):
+            size = 1 if name in GREAT and line.length > 0.5 else 2 if line.length > 0.9 and not name.startswith("Arroio") else 3
+            if size < 3 or line.length > 0.22:
+                full = shapely.line_merge(line)
+                # Next to the towns seen street by street the line keeps its bends.
+                parts = [shapely.simplify(shapely.difference(full, close), 0.0008 if size < 3 else 0.002), shapely.simplify(shapely.intersection(full, close), FINE)]
+                drawn.append((shapely.line_merge(shapely.union_all(parts)), {"t": "river", "n": name, "s": size}))
+    rows = [(whole, {"t": "state"}), *((g, {"t": "town"}) for g in light), *((g, {"t": "lake"}) for g in water if g.area > 1e-3), *drawn]
+    write(OUT / "state.json", rows, 4)
+    return f"state: {len(light)} towns, {len(water)} lakes, {len(drawn)} rivers, {(OUT / 'state.json').stat().st_size // 1000} kB"
+
+
+def _apart(line: object) -> list:
+    """Rivers of one name that are far from each other are not the same river."""
+    parts = [p for p in shapely.get_parts(line) if p.geom_type == "LineString"]
+    groups = shapely.get_parts(shapely.union_all(shapely.buffer(parts, 0.03))) if parts else []
+    return [shapely.union_all([p for p in parts if g.intersects(p)]) for g in groups]
 
 
 def main(only: list[str]) -> None:
-    jobs = {"valleys": (valleys, Path("data/places/borders-mid.geojson")), "beds": (beds,)} | {name: (place, name) for name in TOWNS}
+    jobs = {"state": (state, Path("data/places/borders-mid.geojson")), "beds": (beds,)} | {name: (place, name) for name in TOWNS}
     with ProcessPoolExecutor(6, mp_context=get_context("spawn")) as pool:
         for one in [pool.submit(*jobs[name]) for name in only or jobs]:
             print(one.result(), flush=True)

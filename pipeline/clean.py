@@ -61,7 +61,8 @@ def clean(readings: pl.DataFrame, usual: float | None = None, dam: bool | None =
         )
         .with_columns(
             level=pl.when((pl.col("level") - pl.col("before")).abs().fill_null(0) <= pl.when("slow").then(2 * JUMP).otherwise(JUMP)).then("level"),
-            truth=pl.when((pl.col("level") - pl.col("around")).abs() <= pl.when("slow").then(JUMP).otherwise(JUMP / 4)).then("level"),
+            # A gauge that speaks a few times a day has nobody around to disagree with.
+            truth=pl.when((pl.col("level") - pl.col("around")).abs().fill_null(0) <= pl.when("slow").then(JUMP).otherwise(JUMP / 4)).then("level"),
             # More than 60 mm in 15 minutes, or 120 in an hour, has never been measured here.
             rain=pl.when(pl.col("rain").is_between(0, pl.when("slow").then(120).otherwise(60))).then("rain"),
         )
