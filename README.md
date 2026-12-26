@@ -43,8 +43,9 @@ All the numbers are in [reports/metrics](reports/metrics) and the other charts i
 
 ## Limits
 
-- The forecasts have not run live yet. That is the only proof that counts, and it is the next step.
+- The forecasts run live only since 26 December 2026, and no flood has come yet. That is the only proof that counts.
 - In May 2024 the forecast for Muçum went up to 8 metres too high after the peak.
+- If every gauge goes silent at once, only the satellite is left, and the alarm finds 30 of 75 floods.
 - With the town's gauge silent the error 6 hours ahead doubles. It has to be shown as an estimate, and never as safe.
 
 ## Sources
