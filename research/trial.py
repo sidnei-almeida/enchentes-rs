@@ -5,6 +5,7 @@ An alarm sounds when the high side of the forecast (4 in 5 chances of not being 
 reaches the town's official flood level.
 Run: python -m research.trial <gauge> [first year] [source ...]
 """
+import os
 import sys
 
 import numpy as np
@@ -25,7 +26,7 @@ TOWNS = {
     "87170000": ("São Sebastião do Caí", ["87150000", "87160000", "87168000", "87230000"], CAI_RAIN, "cai"),
     "87270000": ("Montenegro", ["87160000", "87170000", "87230000"], CAI_RAIN, "cai"),
 }
-HOURS = (6, 12)
+HOURS = tuple(int(h) for h in os.environ.get("HOURS", "6 12").split())  # the official forecast speaks of 4, 6 and 10: see research/official.py
 YEARS = range(2021, 2027)
 
 

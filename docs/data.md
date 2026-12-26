@@ -209,6 +209,32 @@ then `research/judge.py`). Floods caught at 0.5 false alarm per river per year:
 - Setting the alarm line with past years only, a promise of 0.5 false alarm becomes 0.88. The line needs slack.
 - Weak places: Nova Palmira (5 of 12 floods) and Barra do Fão (0 of 1).
 
+## Beside the official forecast
+
+The survey (SGB) keeps every bulletin of the Taquari and Caí in its repository, zipped by month: 508 since May 2022, with 991 forecasts of a town (4 h ahead in Muçum and Encantado, 6 h in Estrela, 10 h in the Caí). `pipeline/official.py` reads them, `research/official.py` compares, `reports/metrics/official-*.csv` keeps the numbers.
+
+The reading is sound: the level of the moment written in the bulletin is ours within 5 cm in 92 to 99% of them, and only at the same hour; and the error that the survey published for 2022 (21.5, 10.4, 16.5, 15.5 and 8.5 cm) comes out of our reading as 21.3, 11.5, 14.5, 18.1 and 10.5 cm.
+
+Same town, same hour of the readings, same hours ahead, 832 forecasts in 42 storms:
+
+| | Official | Ours | If the river stayed |
+|---|---|---|---|
+| Mean error | 26.8 cm | 19.6 cm | 88.5 cm |
+| Median error | 13 cm | 11 cm | 63 cm |
+| Mean error, river rising 50 cm or more | 54.3 cm | 36.7 cm | 174.8 cm |
+| Missed by more than 1 m | 47 | 16 | |
+| Below the flood level, and it came in those hours (68) | 54 seen, 11 false | 60 seen, 4 false | |
+
+- Drawing whole storms again, ours is better by 4 to 11 cm. By town it holds in four of the five; in Estrela it is better in 93% of the draws, which is not enough to say so. In 2022 it is a tie.
+- Without the ten worst of each side it is 23.3 against 17.6 cm. When the official error is under 1 m the two are nearly equal (18.7 and 16.9).
+- The mean of the two (19.4 cm) is no better than ours alone.
+- First warning that the flood level would be passed, in the 60 floods with a bulletin: 5 h before in the bulletins (50 floods), 11 h in our alarm (57 floods). The survey was first twice in Estrela in 2022, twice in São Sebastião do Caí (2024-05-11, 2026-07-29) and twice in Montenegro (2023-07-09, 2026-07-29).
+- What favours us: the survey works live, publishes only when the river is already high, and takes a median of 98 minutes from the readings to the bulletin. Ours is an exam done afterwards.
+
+The bulletins also hold 195 readings, taken by people on the spot, of hours in which our series is silent: Muçum at 2332 cm in September 2023, Encantado and Estrela in October 2023 and May 2024, the Caí at 1745 cm in May 2024. They are not used yet.
+
+The 4 and 10 hour models were never used to choose anything: they are the recipe chosen at 6 and 12 hours. Running again changed the 6 and 12 hour forecasts by more than 1 cm in up to 3% of the hours (21 cm at most, in Estrela), because a thousandth of a centimetre in an input can send a tree the other way; no count of floods changed.
+
 ## Is it overfitting?
 
 The networks memorise a lot. Error 12 hours ahead on rises, as a share of the size of the river, on the same hours of
