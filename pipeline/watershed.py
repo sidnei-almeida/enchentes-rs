@@ -19,17 +19,18 @@ LIMITS = [(40, 400), (0.3, 6), (0.03, 0.3), (1, 15), (3, 25), (1.2, 8), (0.02, 0
 
 
 @njit(cache=True)
-def runoff(rain: np.ndarray, other: np.ndarray, room: float, bend: float, dry: float, least: float) -> tuple[np.ndarray, np.ndarray]:
-    """Water that leaves the soil each hour, for the satellite rain and for the gauges on the same soil."""
-    out, live = np.zeros_like(rain), np.zeros_like(rain)
+def runoff(rain: np.ndarray, other: np.ndarray, room: float, bend: float, dry: float, least: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Water that leaves the soil each hour, for the satellite rain, for the gauges, and for each mm still to fall."""
+    out, live, shares = np.zeros_like(rain), np.zeros_like(rain), np.zeros_like(rain)
     for band in range(rain.shape[1]):
         soil = room * 0.5
         for hour in range(rain.shape[0]):
             share = least + (1 - least) * (soil / room) ** bend
+            shares[hour, band] = share
             out[hour, band] = rain[hour, band] * share
             live[hour, band] = other[hour, band] * share
             soil = min(room, max(0.0, soil + rain[hour, band] - out[hour, band] - dry * soil / room))
-    return out, live
+    return out, live, shares
 
 
 @dataclass
@@ -40,11 +41,12 @@ class Watershed:
     gauges: np.ndarray
     area: np.ndarray
     distance: np.ndarray
+    coming: np.ndarray | None = None  # rain forecast over the basin for each hour, mm
 
-    def flow(self, p: np.ndarray, ahead: int = 0, live: bool = False) -> np.ndarray:
+    def flow(self, p: np.ndarray, ahead: int = 0, live: bool = False, forecast: bool = False) -> np.ndarray:
         """Flow (m3/s) some hours ahead with what is known at each hour; live respects the satellite delay."""
         room, bend, dry, start, speed, shape, seep, days, _, least = p
-        water, now = runoff(self.rain, self.gauges, room, bend, dry, least)
+        water, now, share = runoff(self.rain, self.gauges, room, bend, dry, least)
         hours = np.arange(LONGEST) + 0.5
         slow = np.exp(-hours / (24 * days))
         slow *= seep / slow.sum()
@@ -59,6 +61,9 @@ class Watershed:
                 early[:LATE] = 0
                 total += area / 3.6 * (fftconvolve(water[:, band], early)[: len(water)]
                                        + np.convolve(now[:, band], coming[:LATE])[: len(water)])
+                if forecast:
+                    for hour in range(1, ahead + 1):
+                        total[:-hour] += area / 3.6 * kernel[ahead - hour] * self.coming[hour:] * share[:-hour, band]
             else:
                 total += area / 3.6 * fftconvolve(water[:, band], coming)[: len(water)]
         return np.maximum(total, 0)

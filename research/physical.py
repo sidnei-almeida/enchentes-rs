@@ -34,7 +34,9 @@ def load(code: str) -> tuple[pl.DataFrame, Watershed]:
     grid = rain.sort("at").select(bands).to_numpy().astype(float)
     grid = np.where(np.isnan(grid), gauges, grid)
     area, distance = (np.array([row[i] for row in LAND[code]], float) for i in (1, 2))
-    return data, Watershed(grid, gauges, area, distance)
+    with np.load("data/network.npz") as saved:
+        coming = saved["coming"][:, list(saved["codes"]).index(code)].astype(float)
+    return data, Watershed(grid, gauges, area, distance, coming)
 
 
 def one(job: tuple[str, str, int]) -> tuple[str, dict[str, np.ndarray]]:
@@ -48,8 +50,9 @@ def one(job: tuple[str, str, int]) -> tuple[str, dict[str, np.ndarray]]:
     else:
         p, line = land.fit(level, year < test_year if mode == "past" else year != test_year)
     said = {h: as_level(land.flow(p, h, live=True), p, line) for h in (0, *AHEAD)}
-    out = {"now": said[0], "top": np.max([said[h] for h in AHEAD], 0), "whole": as_level(land.flow(p), p, line), "p": p, "line": line}
-    out |= {f"h{h}": said[h] for h in HOURS}
+    more = {h: as_level(land.flow(p, h, live=True, forecast=True), p, line) for h in AHEAD}
+    out = {"topf": np.max([more[h] for h in AHEAD], 0), "now": said[0], "top": np.max([said[h] for h in AHEAD], 0), "whole": as_level(land.flow(p), p, line), "p": p, "line": line}
+    out |= {f"h{h}": said[h] for h in HOURS} | {f"h{h}f": more[h] for h in HOURS}
     return key, {k: v.astype(np.float32) for k, v in out.items()}
 
 

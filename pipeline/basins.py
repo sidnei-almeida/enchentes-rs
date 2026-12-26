@@ -40,31 +40,51 @@ def contains(shape: shapefile.Shape, x: np.ndarray, y: np.ndarray) -> np.ndarray
     return inside
 
 
-def weights(lat: np.ndarray, lon: np.ndarray) -> dict[str, dict[str, np.ndarray]]:
-    """Share of each rain cell in each band of each town."""
+def drainage(points: dict[str, tuple[float, float]]) -> tuple[dict, dict[str, int], dict[str, set[int]]]:
+    """The small basins of the state, the one each gauge is in, and every one that drains to it."""
     basins = {}
     for item in shapefile.Reader(SHAPES).iterShapeRecords(bbox=[-58, -34, -49, -27]):
         basins[item.record["HYBAS_ID"]] = (item.record["NEXT_DOWN"], item.record["DIST_SINK"], item.shape)
+    into: dict[int, list[int]] = {}
+    for basin, (down, _, _) in basins.items():
+        into.setdefault(down, []).append(basin)
+    home, above = {}, {}
+    for code, (x, y) in points.items():
+        for basin, (_, _, shape) in basins.items():
+            west, south, east, north = shape.bbox
+            if west <= x <= east and south <= y <= north and contains(shape, np.array([x]), np.array([y]))[0]:
+                home[code] = basin
+                break
+        else:
+            continue
+        above[code], front = {home[code]}, [home[code]]
+        while front:
+            front = [b for f in front for b in into.get(f, [])]
+            above[code].update(front)
+    return basins, home, above
+
+
+def weights(lat: np.ndarray, lon: np.ndarray, points: dict[str, tuple[float, float]] = POINTS) -> dict[str, dict[str, np.ndarray]]:
+    """Share of each rain cell in each band of each town."""
+    basins, home, above = drainage(points)
     # Sixteen points in each cell, so a cell cut by a watershed counts in part.
     step = np.array([-0.0375, -0.0125, 0.0125, 0.0375])
     dx, dy = (g.ravel() for g in np.meshgrid(step, step))
     px, py = (lon[:, None] + dx).ravel(), (lat[:, None] + dy).ravel()
+    cells = {}
+    for basin in set().union(*above.values()):
+        west, south, east, north = basins[basin][2].bbox
+        box = np.flatnonzero((px >= west) & (px <= east) & (py >= south) & (py <= north))
+        hits = box[contains(basins[basin][2], px[box], py[box])]
+        cells[basin] = np.unique(hits // len(dx), return_counts=True)
     out = {}
-    for code, (x, y) in POINTS.items():
-        home = next(b for b, (_, _, shape) in basins.items() if contains(shape, np.array([x]), np.array([y]))[0])
-        above, grew = {home}, True
-        while grew:
-            more = {b for b, (down, _, _) in basins.items() if down in above} - above
-            above |= more
-            grew = bool(more)
+    for code in home:
         out[code] = {name: np.zeros(len(lat)) for name in BANDS}
-        for basin in above:
-            _, distance, shape = basins[basin]
-            band = next(n for n, (a, b) in BANDS.items() if a <= distance - basins[home][1] < b)
-            west, south, east, north = shape.bbox
-            box = np.flatnonzero((px >= west) & (px <= east) & (py >= south) & (py <= north))
-            hits = box[contains(shape, px[box], py[box])]
-            np.add.at(out[code][band], hits // len(dx), 1 / len(dx))
+        for basin in above[code]:
+            far = basins[basin][1] - basins[home[code]][1]
+            band = next(n for n, (a, b) in BANDS.items() if a <= max(far, 0) < b)
+            which, count = cells[basin]
+            out[code][band][which] += count / len(dx)
     return out
 
 
