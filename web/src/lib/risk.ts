@@ -1,5 +1,5 @@
 import { ago, metres } from "./format";
-import type { Place, Step, Warning } from "./types";
+import type { Feed, Place, Step, Warning } from "./types";
 
 const HOUR = 3_600_000;
 export type Grade = "flood" | Warning | "blind";
@@ -30,6 +30,14 @@ export function silence(p: Place, now: number): string {
   const last = p.hours.at(-1);
   if (!isFresh(p, now)) return `${last ? `A última leitura da régua foi ${ago(now - last[0])}.` : "A régua não envia leitura há dias."} Não dá para dizer que está seguro.`;
   return `${p.forecast ? `A última previsão é de ${ago(now - p.forecast.made)}.` : "Não há previsão para este lugar agora."} O nível é o medido, mas não dá para dizer o que vem.`;
+}
+
+/** The gauges on the rivers above, which help the forecast and have no town forecast of their own, and whom each one helps. */
+export type Aid = { feed: Feed; helps: Place[] };
+export function aidsOf(places: Place[]): Aid[] {
+  const own = new Set(places.map((p) => p.gauge)), all = new Map<string, Aid>();
+  for (const p of places) for (const feed of p.feeds) if (!own.has(feed.code)) all.set(feed.code, { feed, helps: [...(all.get(feed.code)?.helps ?? []), p] });
+  return [...all.values()];
 }
 
 /** What a place is in now. A silent gauge or a late forecast is never shown as calm. */

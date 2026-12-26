@@ -1,18 +1,21 @@
 """Puts in the database what the dashboard shows: small tables only, the free plan holds 1 GB.
 
 `fixed` writes what changes with a study (places, homes at each level, speed of the rise, streets, past floods, how the warnings did).
-`live <log>` adds the forecasts and readings that pipeline/live.py kept in a folder. `recent` adds the last weeks of the checked readings.
-Needs NEON_URL. Run: python -m pipeline.store fixed | recent | live <log>
+`live <log>` adds the forecasts that pipeline/live.py kept in a folder. `now` asks ANA for the last days of the gauges on the screen, in calm
+weather too, when the forecast leaves the gauges alone. `recent` adds the last weeks of the checked readings.
+Needs NEON_URL. Run: python -m pipeline.store fixed | recent | live <log> | now
 """
 import os
 import sys
-from datetime import timedelta
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
 from pathlib import Path
 
 import polars as pl
 import psycopg
 
 from pipeline.clean import clean, gated
+from pipeline.gauges import fetch
 from pipeline.towns import LEVELS
 
 PLACES = {  # slug: name, gauge, river, valley, order from the head of the valley, lon, lat
@@ -98,10 +101,27 @@ def live(link: psycopg.Connection, log: Path) -> None:
     text = {"code": pl.String}
     said = pl.concat([pl.read_csv(p, schema_overrides=text, try_parse_dates=True) for p in sorted(log.glob("forecasts-*.csv"))[-2:]], how="diagonal_relaxed")
     put(link, "forecasts", said.rename({"level": "warning", "if_the_storm_came_here": "storm"}).sort("made"))
-    came = pl.concat([pl.read_csv(p, schema_overrides=text, try_parse_dates=True) for p in sorted(log.glob("readings-*.csv"))[-2:]], how="diagonal_relaxed")
+
+
+def now(link: psycopg.Connection) -> None:
+    """The last days again at every run: what was late, or lost while ANA was down, comes in the next one."""
     habit = {code: (usual, dam) for code, usual, dam in link.execute("select code, usual, gated from gauges").fetchall()}
-    parts = [clean(one.select("at", "level", "rain"), *habit[code]).select(pl.lit(code).alias("code"), "at", "rain", cm="truth") for (code,), one in came.group_by(["code"]) if code in habit]
-    put(link, "readings", pl.concat(parts).drop_nulls("cm"))
+    link.commit()  # ANA may take minutes, and the database does not wait for it with a transaction open
+
+    def one(code: str) -> pl.DataFrame | None:
+        try:  # a broken gauge is found by its last three weeks
+            came = fetch(code, date.today() - timedelta(days=24), date.today() + timedelta(days=1), tries=3, wait=40)
+        except OSError as error:
+            print(code, "did not come:", type(error).__name__)
+            return None
+        return clean(came.select("at", "level", "rain"), *habit[code]).select(pl.lit(code).alias("code"), "at", "rain", cm="truth") if came.height else None
+
+    with ThreadPoolExecutor(4) as pool:
+        parts = [part for part in pool.map(one, habit) if part is not None]
+    if not parts:
+        raise SystemExit("no gauge came")
+    whole = pl.concat(parts).drop_nulls("cm")
+    put(link, "readings", whole.filter(pl.col("at") > whole["at"].max() - timedelta(days=5)))
     with link.cursor() as cursor:
         cursor.execute("delete from readings where at < (select max(at) from readings) - make_interval(days => %s)", (KEPT,))
     link.commit()
@@ -116,4 +136,4 @@ def address() -> str:
 
 if __name__ == "__main__":
     with psycopg.connect(address(), connect_timeout=30) as opened:
-        {"fixed": lambda: fixed(opened), "recent": lambda: recent(opened), "live": lambda: live(opened, Path(sys.argv[2]))}[sys.argv[1]]()
+        {"fixed": lambda: fixed(opened), "recent": lambda: recent(opened), "live": lambda: live(opened, Path(sys.argv[2])), "now": lambda: now(opened)}[sys.argv[1]]()

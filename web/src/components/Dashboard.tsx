@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ago, metres, month } from "@/lib/format";
-import { gradeOf, GRADES, levelOf, mostOf, share, summary, type Grade } from "@/lib/risk";
+import { aidsOf, gradeOf, GRADES, levelOf, mostOf, share, summary, type Grade } from "@/lib/risk";
 import type { State } from "@/lib/types";
 import { Flow, Small } from "./Flow";
 import { Homes } from "./Homes";
@@ -36,6 +36,7 @@ export function Dashboard({ first }: { first: State }) {
   const shown = !place ? null : view === "rise" ? level : view === "past" ? (lastSeen(old, Math.min(at, old.hours.length - 1))?.came ?? null) : Math.max(last ?? 0, ahead ?? 0);
   const move = useCallback((cm: number) => { if (slug) setTried((t) => ({ ...t, [slug]: cm })); }, [slug]);
   const pins = useMemo(() => places.map((p) => ({ place: p, grade: grades[p.slug], level: view !== "now" && p.slug === slug ? (shown === null ? "sem leitura" : metres(shown)) : levelOf(p, now) })), [places, grades, view, slug, shown, now]);
+  const aids = useMemo(() => aidsOf(places), [places]);
   const told = shown === null ? "" : view === "rise" ? `Água com o rio em ${metres(shown)}` : view === "past" ? `Água com o rio em ${metres(shown)}, como naquela hora` : (ahead ?? 0) > (last ?? 0) ? `Previsão: a água se o rio chegar a ${metres(shown)}` : `Água agora, com o rio em ${metres(shown)}`;
   // In the views about one place a click on the empty map has nothing to clear.
   const choose = useCallback((next: string | null) => {
@@ -95,7 +96,7 @@ export function Dashboard({ first }: { first: State }) {
       {view === "score" ? <Scores places={places} chosen={chosen} onChoose={(s) => { setChosen(s); setView("now"); }} /> : (
         <>
           <section className="panel ground-panel" aria-label="Mapa">
-            <ValleyMap pins={pins} seen={view === "past" && old.flood === "2024-05"} chosen={slug} cm={shown} told={told} lit={lit} onChoose={choose} onLit={setLit} />
+            <ValleyMap pins={pins} aids={aids} now={now} seen={view === "past" && old.flood === "2024-05"} chosen={slug} cm={shown} told={told} lit={lit} onChoose={choose} onLit={setLit} />
           </section>
           <section className="panel strip">
             {view === "now" && place && <><h3>{place.name}, últimos 3 dias e próximas 12 horas</h3><Flow hours={place.hours} forecast={place.forecast} flood={place.flood} alert={place.alert} now={now} name={place.name} /></>}

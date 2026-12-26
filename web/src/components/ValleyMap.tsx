@@ -3,7 +3,8 @@
 import { Map as Chart, Marker, setWorkerUrl, type GeoJSONSource, type StyleSpecification } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { NAMES, outlines, type Grade } from "@/lib/risk";
+import { ago, metres, rate, speedOf } from "@/lib/format";
+import { NAMES, outlines, type Aid, type Grade } from "@/lib/risk";
 import type { Place } from "@/lib/types";
 
 // The engine draws in a worker of its own, which has to be a file of this site.
@@ -13,7 +14,7 @@ type Box = [number, number, number, number];
 /** The two valleys, and how far from them the reader can go. */
 const HOME: Box = [-52.35, -29.92, -50.65, -28.72], EDGE: Box = [-54.2, -31, -48.6, -27.4];
 /** Where the name goes, so that neighbours never cover each other. */
-const LEFT = new Set(["mucum", "lajeado", "montenegro"]);
+const LEFT = new Set(["mucum", "lajeado", "montenegro", "sao-sebastiao-do-cai", "86560000", "86780000", "87168000", "87165001"]);
 const NOTHING = { type: "FeatureCollection" as const, features: [] };
 const wide = (far: number, near: number) => ["interpolate", ["exponential", 1.6], ["zoom"], 8, far, 15, near] as never;
 
@@ -51,13 +52,13 @@ const file = (path: string) => {
 };
 
 export type Pin = { place: Place; grade: Grade; /** The level, as it is written. */ level: string };
-type Props = { pins: Pin[]; /** Shows what the satellites saw in May 2024 even where there is a drawn level. */ seen: boolean; chosen: string | null; cm: number | null; /** What the water on the map is: now, forecast, tried or of an old flood. */ told: string; lit: string | null; onChoose: (slug: string | null) => void; onLit: (slug: string | null) => void };
+type Props = { pins: Pin[]; aids: Aid[]; now: number; /** Shows what the satellites saw in May 2024 even where there is a drawn level. */ seen: boolean; chosen: string | null; cm: number | null; /** What the water on the map is: now, forecast, tried or of an old flood. */ told: string; lit: string | null; onChoose: (slug: string | null) => void; onLit: (slug: string | null) => void };
 
-export function ValleyMap({ pins, seen, chosen, cm, told, lit, onChoose, onLit }: Props) {
+export function ValleyMap({ pins, aids, now, seen, chosen, cm, told, lit, onChoose, onLit }: Props) {
   const box = useRef<HTMLDivElement>(null), map = useRef<Chart | null>(null), [ready, setReady] = useState(false), [failed, setFailed] = useState(false);
   const [holders, setHolders] = useState<Record<string, HTMLElement>>({}), choose = useRef(onChoose);
   useEffect(() => { choose.current = onChoose; });
-  const spots = useRef(pins.map(({ place }) => ({ slug: place.slug, lon: place.lon, lat: place.lat })));
+  const spots = useRef([...pins.map(({ place }) => ({ slug: place.slug, lon: place.lon, lat: place.lat })), ...aids.map(({ feed }) => ({ slug: feed.code, lon: feed.lon, lat: feed.lat }))]);
 
   useEffect(() => {
     let made: Chart;
@@ -123,6 +124,14 @@ export function ValleyMap({ pins, seen, chosen, cm, told, lit, onChoose, onLit }
         >
           <i /><span><b>{p.name}</b><em>{said}</em></span>
         </button>, holders[p.slug], p.slug))}
+      {aids.map(({ feed, helps }) => {
+        const { last, speed } = feed, fresh = last && now - last[0] < 6 * 3_600_000, names = helps.map((p) => p.name).join(" e ");
+        return holders[feed.code] && createPortal(
+          <button type="button" className={`aid ${LEFT.has(feed.code) ? "left" : ""} ${fresh ? "" : "blind"} ${helps.some((p) => p.slug === (lit ?? chosen)) ? "helps" : ""}`} aria-label={`Régua ${feed.name}, ${feed.river}: ${last ? metres(last[1]) : "sem leitura"}. Ajuda a prever ${names}.`} onClick={(e) => { e.stopPropagation(); onChoose(helps[0].slug); }}>
+            <i /><span>{fresh ? metres(last[1]) : "sem leitura"}{fresh && speed !== null && Math.abs(speed) >= 1.5 ? <em> {rate(speed)}</em> : null}</span>
+            <span className="more"><b>{feed.name}</b><em>{feed.river}</em><em>{last ? `${metres(last[1])}${fresh && speed !== null ? `, ${speedOf(speed)}` : `, ${ago(now - last[0])}`}` : "sem leitura"}</em><em>Ajuda a prever {names}</em></span>
+          </button>, holders[feed.code], feed.code);
+      })}
       <div className="zoom">
         <button type="button" aria-label="Aproximar" onClick={() => map.current?.zoomIn()}>+</button>
         <button type="button" aria-label="Afastar" onClick={() => map.current?.zoomOut()}>−</button>
@@ -131,6 +140,7 @@ export function ValleyMap({ pins, seen, chosen, cm, told, lit, onChoose, onLit }
       <div className="keys">
         {level && <p><i className="water" />{told}. No pontilhado o estudo oficial acaba, a água não.</p>}
         {sight && <p><i className="sight" />Onde os satélites viram água em maio de 2024</p>}
+        {!place && <p><i className="aid-key" />Régua de apoio rio acima: ajuda a prever, sem aviso próprio</p>}
         <p className="credit">Ruas e rios: OpenStreetMap. Alagamento: SGB e IPH-UFRGS.</p>
       </div>
     </div>
