@@ -1,0 +1,52 @@
+import { ago, metres } from "./format";
+import type { Place, Step, Warning } from "./types";
+
+const HOUR = 3_600_000;
+export type Grade = "flood" | Warning | "blind";
+export const GRADES: Grade[] = ["flood", "alarm", "attention", "observation", "blind", "none"];
+export const NAMES: Record<Grade, string> = { flood: "Inundação", alarm: "Alarme", attention: "Atenção", observation: "Observação", blind: "Sem leitura", none: "Sem aviso" };
+export const MEANS: Record<Grade, string> = {
+  flood: "O rio já passou do nível de inundação.",
+  alarm: "O rio deve passar do nível de inundação nas próximas 12 horas.",
+  attention: "O rio pode passar do nível de inundação nas próximas 12 horas.",
+  observation: "Há temporal previsto por perto. Se cair nesta bacia, o rio pode inundar.",
+  blind: "A régua ou a previsão está atrasada. Não dá para dizer que está seguro.",
+  none: "A previsão não passa do nível de inundação nas próximas 12 horas.",
+};
+
+/** Whether the gauge spoke in the last hours. */
+export const isFresh = (p: Place, now: number) => p.hours.length > 0 && now - p.hours.at(-1)![0] < 6 * HOUR;
+/** The highest the forecast says the river can get in twelve hours. */
+export const mostOf = (p: Place) => (p.forecast ? Math.max(p.forecast.h6High, p.forecast.h12High) : null);
+/** The level now, and its age when it is too old to be called now. */
+export const levelOf = (p: Place, now: number) => { const last = p.hours.at(-1); return !last ? "sem leitura" : isFresh(p, now) ? metres(last[1]) : `${metres(last[1])}, ${ago(now - last[0])}`; };
+/** "Inundação em 1 lugar, alarme em 3", from the worst. */
+export function summary(grades: Grade[]): string {
+  const some = GRADES.filter((g) => g !== "none" && grades.includes(g)).map((g) => ({ g, n: grades.filter((one) => one === g).length }));
+  return some.length ? some.map(({ g, n }, i) => (i ? `${NAMES[g].toLowerCase()} em ${n}` : `${NAMES[g]} em ${n} ${n === 1 ? "lugar" : "lugares"}`)).join(", ") : "Nenhum aviso agora";
+}
+/** Why nothing can be said of a place. */
+export function silence(p: Place, now: number): string {
+  const last = p.hours.at(-1);
+  if (!isFresh(p, now)) return `${last ? `A última leitura da régua foi ${ago(now - last[0])}.` : "A régua não envia leitura há dias."} Não dá para dizer que está seguro.`;
+  return `${p.forecast ? `A última previsão é de ${ago(now - p.forecast.made)}.` : "Não há previsão para este lugar agora."} O nível é o medido, mas não dá para dizer o que vem.`;
+}
+
+/** What a place is in now. A silent gauge or a late forecast is never shown as calm. */
+export function gradeOf(p: Place, now: number): Grade {
+  const last = p.hours.at(-1), fresh = isFresh(p, now), told = p.forecast && now - p.forecast.hour < 9 * HOUR;
+  if (fresh && last![1] >= p.flood) return "flood";
+  if (told && p.forecast!.warning !== "none") return p.forecast!.warning;
+  return fresh && told ? "none" : "blind";
+}
+
+/** The row of the table for a level: always the next one up, because too few is the dangerous mistake. */
+export function stepAt(p: Place, cm: number): Step | null {
+  if (cm < p.flood && cm < (p.steps.find((s) => s.homeHigh > 0)?.level ?? p.flood)) return null;
+  return p.steps.find((s) => s.level >= cm) ?? p.steps.at(-1) ?? null;
+}
+/** How far a level is on the way from a common day (0) to the flood level (1). */
+export const share = (p: Place, cm: number) => (cm - p.usual) / (p.flood - p.usual);
+/** Levels with a drawn outline, in the order of the files. */
+export const outlines = (p: Place) => p.steps.filter((s) => s.source === "outline").map((s) => s.level);
+export const reaches = (p: Place) => Math.max(p.steps.at(-1)!.level, ...p.floods.map((f) => f.peak));

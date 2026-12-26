@@ -30,7 +30,7 @@ def lines(box: tuple) -> pl.DataFrame:
             shape = shapely.from_wkb(blob[8 + {0: 0, 1: 32, 2: 48, 3: 48, 4: 64}[(blob[3] >> 1) & 7]:])
             for part in shapely.get_parts(shape):
                 rows.append({"kind": kind.removesuffix("_link"), "name": name or ref, "ref": ref, "bridge": bridge == "T", "shape": part})
-    return pl.DataFrame(rows, schema_overrides={"shape": pl.Object})
+    return pl.DataFrame(rows, schema_overrides={"shape": pl.Object}, infer_schema_length=None)
 
 
 def outline_levels(name: str, lon: np.ndarray, lat: np.ndarray) -> np.ndarray:

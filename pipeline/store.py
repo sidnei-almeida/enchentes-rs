@@ -30,7 +30,7 @@ TABLES = {
     "gauges": "code text primary key, name text, river text, lon real, lat real, feeds text[], usual real, gated boolean",
     "risk": "slug text, level int, source text, home int, home_low int, home_high int, school int, school_high int, health int, health_high int, floods int, hours real, hours_fastest real, primary key (slug, level)",
     "streets": "slug text, street text, bridge boolean, kind text, level int, primary key (slug, street, bridge)",
-    "floods": "slug text, start timestamp, peak_cm int, hours_to_peak real, cm_per_hour real, primary key (slug, start)",
+    "floods": "slug text, start timestamp, peak_cm int, hours_to_peak real, cm_per_hour real, observation_h int, attention_h int, alarm_h int, primary key (slug, start)",
     "scores": "slug text, warning text, years int, floods int, warned int, median_hours real, false_warnings int, false_per_year real, primary key (slug, warning)",
     "past": "slug text, flood text, at timestamp, came real, middle_6h real, high_6h real, middle_12h real, high_12h real, primary key (slug, flood, at)",
     "readings": "code text, at timestamp, cm real, rain real, primary key (code, at)",
@@ -44,7 +44,8 @@ def put(link: psycopg.Connection, table: str, rows: pl.DataFrame, whole: bool = 
     """Writes the rows over the ones with the same key. `whole` first empties the table: what it had and is not here any more is gone."""
     columns = [c.split()[0] for c in TABLES[table].split(", primary key (")[0].split(", ")]
     keys = TABLES[table].split("primary key (")[1].rstrip(")").split(", ") if "primary key (" in TABLES[table] else columns[:1]
-    rows = rows.select(columns).unique(keys, keep="last")
+    # A hole in the data is an empty cell, never a NaN: the screen would draw one as a number.
+    rows = rows.select(columns).unique(keys, keep="last").with_columns(pl.selectors.float().fill_nan(None))
     with link.cursor() as cursor:
         cursor.execute(f"create table if not exists {table} ({TABLES[table]})")
         cursor.execute(f"create temp table fresh (like {table}) on commit drop")
@@ -75,7 +76,10 @@ def fixed(link: psycopg.Connection) -> None:
     levels = pl.read_csv("data/rise-levels.csv").select("town", "level", "floods", "hours", "hours_fastest")
     put(link, "risk", named(pl.read_csv("data/risk.csv").join(levels, on=["town", "level"], how="left")), whole=True)
     put(link, "streets", named(pl.read_csv("data/streets.csv")).with_columns(pl.col("level").cast(pl.Int32)), whole=True)
-    put(link, "floods", named(pl.read_csv("data/rise.csv", try_parse_dates=True)).with_columns(pl.col("peak_cm").cast(pl.Int32)), whole=True)
+    warned = pl.read_csv("reports/metrics/floods.csv", try_parse_dates=True).select("town", start=pl.col("flood").cast(pl.Datetime("us")), observation_h="observation_hours", attention_h="attention_hours", alarm_h="alarm_hours")
+    warned = pl.concat([warned, warned.filter(pl.col("town") == "Estrela").with_columns(town=pl.lit("Lajeado"))])
+    rose = pl.read_csv("data/rise.csv", try_parse_dates=True).with_columns(pl.col("start").cast(pl.Datetime("us")), pl.col("peak_cm").cast(pl.Int32))
+    put(link, "floods", named(rose.join(warned, on=["town", "start"], how="left")), whole=True)
     scores = named(pl.read_csv("reports/metrics/towns.csv")).select("slug", "years", "floods", "false_warnings", "median_hours", warning="level", warned="warned_3h_or_more", false_per_year="false_per_year")
     nova = pl.DataFrame([("nova-palmira", *row) for row in NOVA], orient="row", schema=["slug", "warning", "years", "floods", "warned", "median_hours", "false_warnings", "false_per_year"])
     twin = scores.filter(pl.col("slug") == "estrela").with_columns(slug=pl.lit("lajeado"))  # the same gauge
