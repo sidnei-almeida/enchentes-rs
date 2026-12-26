@@ -17,19 +17,23 @@ JUMP = 200  # cm away from the readings around it
 
 def clean(readings: pl.DataFrame) -> pl.DataFrame:
     """Hourly level (cm) and rain (mm) of one gauge."""
+    # Some gauges speak every 15 minutes and others every hour, when the river has had time to move much more.
+    slow = pl.col("at").diff().dt.total_minutes().rolling_median(5, min_samples=1).fill_null(15) >= 45
     usual = pl.col("level").filter(pl.col("level") != 0).median()
     grid = (
         readings.unique("at", keep="last").sort("at")
         .with_columns(pl.when(pl.col("level").is_between(usual - BELOW, usual + ABOVE) & (pl.col("level") != 0)).then("level"))
         .with_columns(
-            before=pl.col("level").rolling_median_by("at", "75m", min_samples=3),
+            slow=slow,
+            before=pl.when(slow).then(pl.col("level").rolling_median_by("at", "150m", min_samples=3))
+            .otherwise(pl.col("level").rolling_median_by("at", "75m", min_samples=3)),
             around=pl.col("level").rolling_median(5, center=True, min_samples=3),
         )
         .with_columns(
-            level=pl.when((pl.col("level") - pl.col("before")).abs().fill_null(0) <= JUMP).then("level"),
-            truth=pl.when((pl.col("level") - pl.col("around")).abs() <= JUMP / 4).then("level"),
-            # More than 60 mm in 15 minutes has never been measured here.
-            rain=pl.when(pl.col("rain").is_between(0, 60)).then("rain"),
+            level=pl.when((pl.col("level") - pl.col("before")).abs().fill_null(0) <= pl.when("slow").then(2 * JUMP).otherwise(JUMP)).then("level"),
+            truth=pl.when((pl.col("level") - pl.col("around")).abs() <= pl.when("slow").then(JUMP).otherwise(JUMP / 4)).then("level"),
+            # More than 60 mm in 15 minutes, or 120 in an hour, has never been measured here.
+            rain=pl.when(pl.col("rain").is_between(0, pl.when("slow").then(120).otherwise(60))).then("rain"),
         )
     )
     # A reading belongs to the hour it completes: 13:15 to 14:00 make the row of 14:00.

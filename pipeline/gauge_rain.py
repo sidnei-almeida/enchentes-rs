@@ -13,8 +13,12 @@ from pipeline.basins import BANDS, MISSING, POINTS, weights
 
 OUT = Path("data/gauge-rain.parquet")
 REACH = 60  # km
+CLOSE = 40  # km to the gauge that a cell needs when it has a single one
 WEEKS = 24 * 21
 LATE = 5
+# In some year the rain of these gauges matches the satellite only two hours or more away: their clock is wrong.
+WRONG_CLOCK = ["70120000", "70719960", "70842000", "70844200", "72080000", "73528000", "74120700", "75050000", "75342000",
+               "85350000", "85365500", "85500010", "85900000", "86504400", "87242000", "87795000"]
 
 
 def build(points: dict[str, tuple[float, float]], out: Path) -> None:
@@ -26,14 +30,13 @@ def build(points: dict[str, tuple[float, float]], out: Path) -> None:
     needed = np.flatnonzero(sum(w for bands in share.values() for w in bands.values()) > 0)
     stations = pl.read_parquet("data/stations.parquet").select("code", "lat", "lon").unique("code")
     hourly = pl.scan_parquet("data/hourly.parquet").select("code", "at", "rain").drop_nulls().collect()
-    stations = stations.filter(pl.col("code").is_in(hourly["code"].unique().to_list())).sort("code")
+    stations = stations.filter(pl.col("code").is_in(hourly["code"].unique().to_list()), ~pl.col("code").is_in(WRONG_CLOCK)).sort("code")
     x, y = stations["lon"].to_numpy(), stations["lat"].to_numpy()
     away = np.hypot((lon[needed, None] - x) * 97, (lat[needed, None] - y) * 111)
     near = away.min(0) < REACH
     stations, away = stations.filter(near), away[:, near]
     x, y = x[near], y[near]
     pull = np.where(away < REACH, 1 / (away**2 + 25), 0)
-    pull /= np.maximum(pull.sum(1, keepdims=True), 1e-12)
 
     first, last = hourly["at"].min(), hourly["at"].max()
     hours = pl.datetime_range(first, last, "1h", eager=True).alias("at")
@@ -67,16 +70,22 @@ def build(points: dict[str, tuple[float, float]], out: Path) -> None:
     known = ~np.isnan(rain)
     print(f"{len(stations)} gauges, {np.median(known.sum(1)):.0f} reporting in a usual hour, {bad.mean():.1%} of the hours left out as broken")
 
+    # Each cell takes the gauges alive at that hour, and no gauge that was installed later weighs in.
+    columns = np.column_stack([w[needed] for bands in share.values() for w in bands.values()]).astype(np.float32)
+    mean = np.full((len(hours), columns.shape[1]), np.nan, np.float32)
+    pull = pull.T.astype(np.float32)
+    for a in range(0, len(hours), 4000):
+        alive = known[a:a + 4000].astype(np.float32)
+        weight = alive @ pull
+        near = weight > 1 / (CLOSE**2 + 25)
+        cells = np.where(near, (np.nan_to_num(rain[a:a + 4000]) @ pull) / np.maximum(weight, 1e-9), 0)
+        have = near.astype(np.float32) @ columns
+        mean[a:a + 4000] = np.where(have > 0.5 * columns.sum(0) + 1e-6, cells @ columns / np.maximum(have, 1e-9), np.nan)
     rows = []
-    for code, bands in share.items():
-        columns = {}
-        for name in BANDS:
-            pulls = bands[name][needed] @ pull
-            have = known @ pulls
-            enough = have > 0.25 * max(pulls.sum(), 1e-9)
-            columns[name] = np.where(enough, np.nan_to_num(rain) @ pulls / np.maximum(have, 1e-9), np.nan)
-        whole = sum(bands.values())[needed] @ pull
-        rows.append(pl.DataFrame({"code": [code] * len(hours), "at": hours, **columns, "gauges": (known & (whole > 0)).sum(1)}))
+    for i, (code, bands) in enumerate(share.items()):
+        around = ((away < REACH) & (sum(bands.values())[needed] > 0)[:, None]).any(0)
+        rows.append(pl.DataFrame({"code": [code] * len(hours), "at": hours, **{n: mean[:, i * len(BANDS) + j].astype(float) for j, n in enumerate(BANDS)},
+                                  "gauges": known[:, around].sum(1)}))
     pl.concat(rows).fill_nan(None).write_parquet(out)
 
 

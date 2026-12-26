@@ -56,6 +56,19 @@ class Attention(nn.Module):
         return self.leave(torch.cat([state[:, -1], x[:, -1]], 1)).view(-1, 2, 2)
 
 
+def measured(d: dict[str, np.ndarray], past: np.ndarray, enough: int = 4000) -> dict[str, np.ndarray]:
+    """The same data with each river measured only by the hours that may be known; a river without them stays out."""
+    middle, size = np.full(len(d["codes"]), np.nan, np.float32), np.ones(len(d["codes"]), np.float32)
+    for r in range(len(middle)):
+        seen = d["truth"][past, r]
+        seen = seen[np.isfinite(seen)]
+        if len(seen) >= enough:
+            middle[r] = np.median(seen)
+            size[r] = max(np.quantile(seen, 0.99) - middle[r], 40 / d["size"][r])
+    return d | {"level": (d["level"] - middle) / size, "truth": (d["truth"] - middle) / size,
+                "size": np.where(np.isfinite(middle), d["size"] * size, np.float32(np.exp(6))), "middle": d["middle"] + np.nan_to_num(middle) * d["size"]}
+
+
 def channels(d: dict[str, np.ndarray]) -> np.ndarray:
     """What each river shows at each hour (hours, gauges, channels)."""
     level, rain, coming = d["level"], d["rain"], d["coming"]
@@ -82,6 +95,9 @@ def channels(d: dict[str, np.ndarray]) -> np.ndarray:
     parts.append(wet / 150)
     for n in (12, 24, 48):
         parts.append((total[1:] - total[np.maximum(np.arange(1, count + 1) - n, 0)]) / 60)
+    # A total of zero means little when the gauges were silent.
+    told = np.vstack([np.zeros((1, gauges)), np.cumsum(np.isfinite(rain).any(2), 0)])
+    parts.append((told[1:] - told[np.maximum(np.arange(1, count + 1) - 24, 0)]) / 24)
     fall = np.vstack([np.zeros((1, gauges)), np.cumsum(coming, 0)])
     for n in (6, 12, 24):
         parts.append((fall[np.minimum(np.arange(1, count + 1) + n, count)] - fall[1:]) / 40)
@@ -104,7 +120,7 @@ def learn(net: nn.Module, x: torch.Tensor, y: torch.Tensor, windows: torch.Tenso
             seen = seen + 0.02 * torch.randn_like(seen)
             for k in range(3):  # each gauge upstream goes silent in one case of six
                 seen[:, :, 4 + 3 * k:7 + 3 * k] *= (torch.rand(len(h), 1, 1, device=device) > 1 / 6)
-            seen[:, :, 13:18] *= (torch.rand(len(h), 1, 1, device=device) > 0.05)  # and the rain gauges in one of twenty
+            seen[:, :, 13:23] *= (torch.rand(len(h), 1, 1, device=device) > 0.05)  # and the rain gauges in one of twenty
         said = net(seen)
         weight = 1 + 4 * true.clamp(0, 1.5)
         if uneven:

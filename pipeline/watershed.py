@@ -22,13 +22,20 @@ LIMITS = [(40, 400), (0.3, 6), (0.03, 0.3), (1, 15), (3, 25), (1.2, 8), (0.02, 0
 def runoff(rain: np.ndarray, other: np.ndarray, room: float, bend: float, dry: float, least: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Water that leaves the soil each hour, for the satellite rain, for the gauges, and for each mm still to fall."""
     out, live, shares = np.zeros_like(rain), np.zeros_like(rain), np.zeros_like(rain)
+    past = np.zeros(rain.shape[0])
     for band in range(rain.shape[1]):
         soil = room * 0.5
         for hour in range(rain.shape[0]):
+            past[hour] = soil
             share = least + (1 - least) * (soil / room) ** bend
-            shares[hour, band] = share
             out[hour, band] = rain[hour, band] * share
-            live[hour, band] = other[hour, band] * share
+            # The soil as it can be known now: satellite until it was published, gauges for the hours since.
+            known = past[max(0, hour - LATE)]
+            for then in range(max(0, hour - LATE), hour):
+                part = least + (1 - least) * (known / room) ** bend
+                known = min(room, max(0.0, known + other[then, band] * (1 - part) - dry * known / room))
+            shares[hour, band] = least + (1 - least) * (known / room) ** bend
+            live[hour, band] = other[hour, band] * shares[hour, band]
             soil = min(room, max(0.0, soil + rain[hour, band] - out[hour, band] - dry * soil / room))
     return out, live, shares
 
