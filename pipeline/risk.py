@@ -3,12 +3,15 @@
 Where the Geological Survey has drawn the flooded land for each level, the addresses inside it are counted. Where it has not, the count
 comes from the terrain (Copernicus), held at both ends by facts: the official flood level and the great flood of May 2024. This second way
 is also run in the towns of the first, where the answer is known: how far it misses there is the range given everywhere else.
+What people are shown is the most (`_high`): too many is a smaller mistake than too few. The likely count goes beside it as a detail.
 Only counts leave this file. Run: python -m pipeline.risk [exam]
 """
 import json
 import re
 import sqlite3
 import sys
+from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
 from pathlib import Path
 
 import numpy as np
@@ -24,6 +27,7 @@ ROOT, STEP = Path("data/risco"), 1 / 3600
 KINDS = ("home", "school", "health")
 FIRST = 10  # homes wet at the official flood level: what the outlines show in the three towns that have them
 RANGE = (-0.10, 0.20)  # from the exam
+REPORTED = {"Montenegro": 5340}  # homes the town declared damaged in May 2024, more than any map shows
 DRAWN = 0.15  # how far an outline is from what the satellites saw at the peak of 2024, in the worst of the two towns that have both
 SEEN, SIMULATED = "rhguaiba_planet-skysat_inundacao_obs_20240506", "rhguaiba_hecras_inundacao_simulada_550cm"
 # gauge, municipality, box, official flood level, peak of May 2024 (cm, levelled by the Survey), folder of outlines, flood marks to use.
@@ -186,8 +190,9 @@ def table(name: str) -> pl.DataFrame:
             add(level, "terrain", *(wet(level, side) for side in range(3)))
         return pl.DataFrame(rows)
     maps, lon, lat, home = drawn(name), known["lon"].to_numpy(), known["lat"].to_numpy(), kind == "home"
-    # Where the simulation of May 2024 reaches more homes than the outline, the most grows towards it: too few is the dangerous mistake.
-    excess = max(1 + DRAWN, (under(lon, lat, flooded(box, SIMULATED)) & home).sum() / max(1, (maps[min(maps, key=lambda k: abs(k - peak))] & home).sum()))
+    # Where the simulation or the town itself counts more homes in May 2024 than the outline, the most grows towards that number.
+    counted = max(int((under(lon, lat, flooded(box, SIMULATED)) & home).sum()), REPORTED.get(name, 0))
+    excess = max(1 + DRAWN, counted / max(1, (maps[min(maps, key=lambda k: abs(k - peak))] & home).sum()))
     for level, wet in maps.items():
         add(level, "outline", wet, excess=1 + DRAWN + (excess - 1 - DRAWN) * min(1, max(0, (level - flood) / (peak - flood))))
     top = max(maps)
@@ -226,7 +231,9 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["exam"]:
         exam()
     else:
-        whole = pl.concat([*(table(name) for name in TOWNS), countryside()])
+        with ProcessPoolExecutor(4, mp_context=get_context("spawn")) as pool:  # never fork after polars
+            rural = pool.submit(countryside)
+            whole = pl.concat([*pool.map(table, TOWNS), rural.result()])
         whole.write_csv("data/risk.csv")
         for name in ("Muçum", "Encantado", "Estrela", "São Sebastião do Caí", "Nova Palmira"):
             print(name, [(r["level"], r["home_low"], r["home"], r["home_high"]) for r in whole.filter(pl.col("town") == name).iter_rows(named=True)][::2])
