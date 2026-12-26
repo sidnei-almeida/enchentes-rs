@@ -7,7 +7,7 @@ const archivo = Archivo({ subsets: ["latin", "latin-ext"], axes: ["wdth"], varia
 
 export const metadata: Metadata = {
   title: "Enchentes RS",
-  description: "Nível dos rios Taquari e Caí, previsão de 12 horas e quantas casas a água alcança em cada cidade. Não substitui a Defesa Civil.",
+  description: "Nível dos rios do Rio Grande do Sul, previsão de até 48 horas e o que a água alcança em cada cidade. Não substitui a Defesa Civil.",
   robots: { index: false },
 };
 export const viewport: Viewport = { themeColor: "#0c1114", colorScheme: "dark" };

@@ -13,7 +13,7 @@ export function Scores({ places, chosen, onChoose }: { places: Place[]; chosen: 
         <table>
           <thead>
             <tr><th scope="col" rowSpan={2}>Lugar</th><th scope="col" rowSpan={2}>Inunda em</th>{WARN.map((w) => <th key={w} scope="colgroup" colSpan={3} className={w}><i className={w} />{NAMES[w]}</th>)}</tr>
-            <tr>{WARN.flatMap((w) => [<th key={`${w}a`} scope="col">Avisadas</th>, <th key={`${w}b`} scope="col">Antes</th>, <th key={`${w}c`} scope="col">Falsos por ano</th>])}</tr>
+            <tr>{WARN.flatMap((w) => [<th key={`${w}a`} scope="col">Avisadas</th>, <th key={`${w}b`} scope="col">Antecedência</th>, <th key={`${w}c`} scope="col">Falsos por ano</th>])}</tr>
           </thead>
           <tbody>
             {places.map((p) => (
@@ -25,7 +25,7 @@ export function Scores({ places, chosen, onChoose }: { places: Place[]; chosen: 
           </tbody>
         </table>
         <div className="notes">
-          <p>Avisada quer dizer com 3 horas ou mais de antecedência. Em metade das enchentes o aviso veio pelo menos com o tempo da coluna Antes.</p>
+          <p>Avisada quer dizer com 3 horas ou mais de antecedência. Em metade das enchentes o aviso veio pelo menos com o tempo da coluna Antecedência.</p>
           <p>Nos vales do Taquari e do Caí a previsão olha 12 horas à frente e tem os três avisos. Nos outros rios, mais lentos, olha 48 horas e tem alarme e atenção.</p>
           <p>As quatro enchentes perdidas nos dois vales são as de Estrela em 2022, quando a régua tinha pouca história para aprender. Estrela e Lajeado usam a mesma régua, por isso os números são iguais.</p>
           <p>Iraí, Dona Francisca e Porto Alegre têm alarme curto ou falho. Nesses lugares a atenção é o aviso que conta, e ela vem falsa mais vezes. Nova Palmira também avisa falso mais que as outras.</p>

@@ -23,8 +23,9 @@ GREAT = ("Rio Taquari", "Rio das Antas", "Rio Caí", "Rio Uruguai", "Rio Jacuí"
 SAME = {"Río Uruguay": "Rio Uruguai", "Rio Uruguai / Río Uruguay": "Rio Uruguai", "Río Uruguay / Rio Uruguai": "Rio Uruguai", "Río Cuareim / Rio Quaraí": "Rio Quaraí", "Rio Icamaquá": "Rio Icamaquã"}
 FINE, LEAST = 0.00003, 2e-9  # three metres, and about twenty square metres
 METRE, CUT = 1 / 104_000, 300  # a degree is about that long here; no shore runs straight for this many metres
+SQUARE = 0.025
 BEDS = [ROOT / "agua" / name for name in ("leitos.json", "agua.json", "nova.json")]
-ASIDE = 0.1  # a wide screen shows more land at the sides than the box of a town
+ASIDE, UPDOWN = 0.1, 0.07  # a wide screen shows more land around than the box of a town
 
 
 def write(path: Path, features: list[tuple[object, dict]], digits: int = 5) -> None:
@@ -70,7 +71,7 @@ def smooth(one: object, by: float = 25 * METRE) -> object:
 def place(name: str) -> str:
     _, _, box, _, _, folder, _ = TOWNS[name]
     slug = next(s for s, (n, *_) in PLACES.items() if n == name)
-    box = (box[0] - ASIDE, box[1] - 0.02, box[2] + ASIDE, box[3] + 0.02)
+    box = (box[0] - ASIDE, box[1] - UPDOWN, box[2] + ASIDE, box[3] + UPDOWN)
     frame = shapely.box(*box)
     ways = {}
     for way in lines(box).iter_rows(named=True):
@@ -103,7 +104,12 @@ def beds() -> str:
         elif e["type"] == "relation" and "members" in e:
             sides = {role: shapely.union_all(shapely.polygonize([shapely.LineString(spots(m["geometry"])) for m in e["members"] if m.get("role") == role and "geometry" in m]).geoms) for role in ("outer", "inner")}
             whole.append(shapely.difference(sides["outer"], sides["inner"]))
-    write(OUT / "beds.json", [(tidy(shapely.union_all(whole)), {})])
+    # In small squares: a polygon of a hundred kilometres is cut wrong by the engine of the map now and then, and water crosses the land.
+    water = tidy(shapely.union_all(whole))
+    west, south, east, north = water.bounds
+    squares = [shapely.box(x, y, x + SQUARE, y + SQUARE) for x in np.arange(west, east, SQUARE) for y in np.arange(south, north, SQUARE)]
+    parts = [p for one in shapely.intersection(water, squares) for p in shapely.get_parts(one) if p.geom_type == "Polygon"]
+    write(OUT / "beds.json", [(p, {}) for p in parts])
     ways = {}
     for e in found:
         if (kind := e.get("tags", {}).get("highway")) and e["type"] == "way":

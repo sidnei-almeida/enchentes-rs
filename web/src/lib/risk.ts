@@ -1,5 +1,6 @@
+import DRAWN from "./drawn.json";
 import { ago, metres } from "./format";
-import type { Gauge, Place, Step, Warning } from "./types";
+import type { Gauge, Hour, Place, Step, Warning } from "./types";
 
 const HOUR = 3_600_000;
 export type Grade = "flood" | Warning | "blind";
@@ -65,8 +66,20 @@ export function stepAt(p: Place, cm: number): Step | null {
 }
 /** How far a level is on the way from a common day (0) to the flood level (1). */
 export const share = (p: Place, cm: number) => (cm - p.usual) / (p.flood - p.usual);
-/** Levels with a drawn outline, in the order of the files. */
-export const outlines = (p: Place) => p.steps.filter((s) => s.source === "outline").map((s) => s.level);
+type Drawn = { from: string; levels: number[]; guess: boolean };
+/** The water that was drawn for a place, level by level, and whether the terrain had to say where it goes. */
+export const drawnOf = (p: Place) => (DRAWN as Record<string, Drawn>)[p.slug] ?? null;
+/** The file with the water at a level: the next one drawn above it, because showing too little would be the dangerous mistake. */
+export function waterAt(p: Place, cm: number): string | null {
+  const d = drawnOf(p);
+  return !d || cm < d.levels[0] ? null : `${d.from}/${d.levels.find((l) => l >= cm) ?? d.levels.at(-1)}`;
+}
+/** Average cm per hour over the last three hours. */
+export function speedFrom(hours: Hour[]): number | null {
+  const last = hours.at(-1), before = last && hours.findLast(([at]) => at <= last[0] - 3 * HOUR && at >= last[0] - 5 * HOUR);
+  return last && before ? (last[1] - before[1]) / ((last[0] - before[0]) / HOUR) : null;
+}
+export const speedOfPlace = (p: Place) => speedFrom(p.hours);
 export const reaches = (p: Place) => Math.max(p.steps.at(-1)?.level ?? 0, p.flood * 1.1, mostOf(p) ?? 0, ...p.hours.map((h) => h[1]), ...p.floods.map((f) => f.peak));
 /** Places where a study says what each level reaches. */
 export const isStudied = (p: Place) => p.steps.length > 0;

@@ -1,28 +1,22 @@
 import "server-only";
 import { neon } from "@neondatabase/serverless";
-import type { Forecast, Gauge, Hour, Past, Place, State, Street, Warning } from "./types";
+import { speedFrom } from "./risk";
+import type { Forecast, Gauge, Hour, Place, State, Street, Warning } from "./types";
 
 const HOUR = 3_600_000, DAYS = 6;
 /** The database keeps the hours of Rio Grande do Sul, which has no summer time. */
 const time = (text: string) => Date.parse(`${text}-03:00`);
 type Row = Record<string, never>;
 
-/** Average cm per hour over the last three hours. */
-function speed(hours: Hour[]): number | null {
-  const last = hours.at(-1), before = last && hours.findLast(([at]) => at <= last[0] - 3 * HOUR && at >= last[0] - 5 * HOUR);
-  return last && before ? (last[1] - before[1]) / ((last[0] - before[0]) / HOUR) : null;
-}
-
 export async function load(): Promise<State> {
   const sql = neon(process.env.NEON_URL!);
-  const [places, gauges, risk, streets, floods, scores, past, readings, forecasts] = (await Promise.all([
+  const [places, gauges, risk, streets, floods, scores, readings, forecasts] = (await Promise.all([
     sql`select * from places order by place_order`,
     sql`select code, name, river, town, lon, lat, usual, marks, since from gauges`,
     sql`select * from risk order by slug, level`,
     sql`select * from streets order by slug, level, street`,
     sql`select slug, to_char(start, 'YYYY-MM-DD"T"HH24:MI:SS') as start, hours_to_peak, peak_cm, cm_per_hour, observation_h, attention_h, alarm_h from floods order by start`,
     sql`select * from scores`,
-    sql`select slug, flood, to_char(at, 'YYYY-MM-DD"T"HH24:MI:SS') as at, came, middle_6h, high_6h, middle_12h, high_12h from past order by past.at`,
     sql`select code, to_char(at, 'YYYY-MM-DD"T"HH24:MI:SS') as at, cm, rain from readings where at > (select max(at) from readings) - make_interval(days => ${DAYS}) and (at > (select max(at) from readings) - make_interval(hours => 14) or code in (select gauge from places)) order by readings.at`,
     sql`select distinct on (code) code, to_char(hour, 'YYYY-MM-DD"T"HH24:MI:SS') as hour, to_char(made, 'YYYY-MM-DD"T"HH24:MI:SS') as made, warning, gauge, h6, h6_high, h12, h12_high, h24, h24_high, h48, h48_high from forecasts order by code, forecasts.hour desc`,
   ])) as unknown as Row[][];
@@ -57,12 +51,6 @@ export async function load(): Promise<State> {
         years: r.years, floods: r.floods, warned: r.warned, median: r.median_hours, falseWarnings: r.false_warnings, falsePerYear: r.false_per_year,
       }])),
     })),
-    gauges: gauges.map((g): Gauge => { const mine = hours.get(g.code) ?? []; return { code: g.code, name: g.name, river: g.river, town: g.town, lon: g.lon, lat: g.lat, last: mine.at(-1) ?? null, speed: speed(mine), marks: g.marks, since: g.since }; }),
-    // A film ends with the last thing known: the river or what was said of it.
-    past: Object.values(past.reduce((all: Record<string, Past>, r) => {
-      const one = (all[`${r.slug} ${r.flood}`] ??= { slug: r.slug, flood: r.flood, hours: [] });
-      one.hours.push({ at: time(r.at), came: r.came, middle: r.middle_12h, high: r.high_12h, middle6: r.middle_6h, high6: r.high_6h });
-      return all;
-    }, {})).map((one) => ({ ...one, hours: one.hours.slice(0, one.hours.findLastIndex((h) => h.came !== null || h.high !== null) + 1) })),
+    gauges: gauges.map((g): Gauge => { const mine = hours.get(g.code) ?? []; return { code: g.code, name: g.name, river: g.river, town: g.town, lon: g.lon, lat: g.lat, last: mine.at(-1) ?? null, speed: speedFrom(mine), marks: g.marks, since: g.since }; }),
   };
 }

@@ -25,6 +25,6 @@ export type Place = {
   hours: Hour[]; rain24: number | null; forecast: Forecast | null; /** Gauges above whose water passes by here. */ feeds: string[];
   /** What each level reaches; empty where nobody has studied it. */ steps: Step[]; streets: Street[]; floods: Flood[]; scores: Partial<Record<Warning, Score>>;
 };
-/** An old flood, hour by hour: what came, and what the forecast had said 6 and 12 hours before. */
-export type Past = { slug: string; flood: string; hours: { at: number; came: number | null; middle: number | null; high: number | null; middle6: number | null; high6: number | null }[] };
-export type State = { read: number; places: Place[]; gauges: Gauge[]; past: Past[] };
+/** An old flood, hour by hour: what came, and what the forecast had said twelve hours before. */
+export type Film = { slug: string; flood: string; from: string; came: (number | null)[]; middle: (number | null)[]; high: (number | null)[] };
+export type State = { read: number; places: Place[]; gauges: Gauge[] };

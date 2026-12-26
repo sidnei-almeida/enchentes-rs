@@ -7,8 +7,10 @@ Every number is of a year the models had not seen: each year is forecast with wh
   years.csv        the same error year by year
   sides.csv        how often the water came below the high side of the forecast
   hydrographs.csv  the great floods hour by hour, as they were forecast
+  films.csv        the same for every flood of the exam, for the screen
 Needs research/hybrid.py run with HOURS="4 6 10 12" and research/ladder.py. Run: python -m research.report
 """
+import sys
 from datetime import datetime, timedelta
 
 import numpy as np
@@ -76,7 +78,23 @@ def hydrograph(name: str, code: str, start: datetime, length: int) -> pl.DataFra
     return pl.DataFrame({"flood": name, "town": TOWNS[code][0], "at": [start + timedelta(hours=i) for i in range(length)], "came_cm": level[when], "flood_level_cm": float(LEVELS[code][2])} | sides)
 
 
+def film(code: str, start: datetime) -> pl.DataFrame:
+    """From a day and a half before a flood until half a day after the river is back, at most five days."""
+    clock, level = hours(code)
+    first = clock.index(start)
+    back = next((i for i in range(first + 6, first + 96) if level[i] < LEVELS[code][2]), first + 60)
+    return hydrograph(start.isoformat(), code, start - timedelta(hours=36), min(120, back - first + 48))
+
+
+def films(found: pl.DataFrame) -> pl.DataFrame:
+    codes = {name: code for code, (name, *_) in TOWNS.items()}
+    return pl.concat([film(codes[town], start) for town, start in found.select("town", "flood").iter_rows()])
+
+
 def main() -> None:
+    if sys.argv[1:] == ["films"]:
+        films(pl.read_csv(OUT / "floods.csv", try_parse_dates=True)).write_csv(OUT / "films.csv")
+        return
     OUT.mkdir(parents=True, exist_ok=True)
     pl.Config.set_tbl_rows(80).set_tbl_cols(20).set_tbl_width_chars(170)
     found = [warnings(code) for code in TOWNS]
@@ -91,10 +109,10 @@ def main() -> None:
     sides = pl.concat([part.group_by("ahead", maintain_order=True).agg(town=pl.lit(name), hours=pl.len(), came_below_high=(pl.col("came") <= pl.col("high")).mean().round(3),
                        high_above_middle_cm=(pl.col("high") - pl.col("middle")).mean().round(1)) for name, part in [("all", danger), *((t, danger.filter(pl.col("town") == t)) for t in danger["town"].unique(maintain_order=True))]])
     tables = {"towns": pl.concat([towns, whole.select(towns.columns)]), "floods": each, "error": pl.concat([both[0], both[1].select(both[0].columns)]),
-              "years": told(rising, ["year", "ahead"]).sort("year", "ahead"), "sides": sides, "hydrographs": pl.concat([hydrograph(name, *what) for name, what in GREAT.items()])}
+              "years": told(rising, ["year", "ahead"]).sort("year", "ahead"), "sides": sides, "hydrographs": pl.concat([hydrograph(name, *what) for name, what in GREAT.items()]), "films": films(each)}
     for name, table in tables.items():
         table.write_csv(OUT / f"{name}.csv")
-        if name not in ("hydrographs", "floods"):
+        if name not in ("hydrographs", "floods", "films"):
             print(name, table)
 
 

@@ -13,8 +13,8 @@ export const hourOf = (at: number) => clock.format(at);
 export const dayOf = (at: number) => day.format(at);
 export const weekday = (at: number) => week.format(at).replace(".", "");
 export const dateOf = (at: number) => long.format(at);
-/** "2023-09" as "setembro de 2023". */
-export const month = (text: string) => new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" }).format(Date.parse(`${text}-01`));
+/** "30 de abril, 19:00" */
+export const momentOf = (at: number) => `${long.format(at).replace(/ de \d+$/, "")}, ${clock.format(at)}`;
 export const speedOf = (cm: number) => (Math.abs(cm) < 1.5 ? "parado" : `${cm > 0 ? "subindo" : "baixando"} ${Math.abs(cm) >= 100 ? `${one.format(Math.abs(cm) / 100)} m` : `${whole.format(Math.abs(cm))} cm`} por hora`);
 /** The same for a table: +12 cm/h. */
 export const rate = (cm: number) => (Math.abs(cm) < 1.5 ? "parado" : `${cm > 0 ? "+" : "−"}${whole.format(Math.abs(cm))} cm/h`);
