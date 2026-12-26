@@ -62,11 +62,34 @@ sounds when the forecast for 6 or 12 hours ahead reaches the town's flood level.
 On a bad day (`research/stress.py`): with readings one hour late, Encantado and Estrela each miss one flood. With
 Muçum's gauge dead, Encantado loses about two hours of warning. With no rain readings, Muçum misses one of six.
 
-**Known failure:** 2023-09-04 in Muçum. At 08:00 the river was at 6.23 m, below alert, and the forecast for 20:00
-was 11 to 13 m. At 20:00 it was at 21.79 m and still rising when the gauge went silent; the manual reading has
-26.11 m. It rose 10.7 m in six hours, the fastest rise in the hourly record. That flood killed people, so 12 hours
-cannot be promised there. The 14 de Julho dam went from 715 m³/s at 07:00 to 3,323 at 10:00 and 15,114 at 22:00, and
-rain at the headwaters was strong all night: both are the places to look for earlier signs.
+## The flood of 2023-09-04 in Muçum
+
+The hardest case on record. At 08:00 the river was at 6.23 m, below alert. At 20:00 it was at 21.79 m and still rising
+when the gauge went silent; the manual reading has 26.11 m. It rose 10.7 m in six hours, the fastest rise in the hourly
+record. That flood killed people, so it is tested on its own.
+
+By 08:00 between 120 and 150 mm had already fallen over the whole basin above the town. The river did not show it yet;
+the rain did. What the forecast made at 08:00 said about 20:00:
+
+| Model | Learning from every other year | Learning only from the past |
+|:--|:--:|:--:|
+| River, dams and seven rain gauges (the first version) | 12 to 14 m | 11 to 12.5 m |
+| + satellite rain over the basin, five hours late | 12 to 13 m | 12 to 12.5 m |
+| + every rain gauge of the basin, live | 16 to 17 m | 14.5 to 16.5 m |
+| + physical model | 17 to 18 m | 15 to 17.5 m |
+| Specialist in violent rises, trained on three towns | 17.5 to 20.5 m | 15 to 16.5 m |
+
+- **Live rain is what was missing.** `pipeline/gauge_rain.py` joins every gauge that is reporting (73 that night) into
+  rain by distance to the town. It matches the satellite (24 h totals, correlation 0.95 to 0.97), partly because the
+  satellite product itself is adjusted with gauges.
+- **Physical model** (`pipeline/watershed.py`): ten numbers, balance of water. Trained only up to 2022, and given all the
+  rain that fell, it reaches a peak of 22.8 m without having seen one like it. Alone it misses ordinary floods; it is
+  useful as an input.
+- **Specialist:** sees extremes better, but its high side gives 8 false alarms in six years in Muçum, against 3.
+- **What is left** is the rain still to fall: 46 to 71 mm after 08:00. Weather models of that day had 22 to 39 mm.
+- This one flood guided the choices, so the table is not independent proof. The averages also improved: error 12 hours
+  ahead went from 2.46 to 2.06 m in Muçum and from 1.74 to 1.67 m in Encantado, learning only from the past. In Estrela
+  it did not improve.
 
 **To fix:** the high side of the forecast sometimes falls below the middle; peaks lost by the gauges are not in the
 score; the same years were used to compare the sources, so real results may be a little worse.
