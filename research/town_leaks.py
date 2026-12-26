@@ -19,16 +19,16 @@ def inputs(place: Path, code: str, year: int) -> tuple[np.ndarray, list[str]]:
 
     os.chdir(place)
     town = Town(code)
-    told = [town.physical("past", year, h, forecast) for h in (6, 12) for forecast in (False, True)]
-    x = np.column_stack([town.x, *told, town.coming, town.shared, town.wet])
+    told, river = [town.physical(year, h) for h in (6, 12)], [town.flood(year, h)[0] for h in (6, 12)]
+    x = np.column_stack([town.x, *told, town.coming, *river])
     k = int(np.flatnonzero(town.data["at"].to_numpy().astype("datetime64[h]") == T)[0])
-    names = town.columns + [f"physical {i}" for i in range(20)] + ["coming 6", "coming 12", "coming 24"]
-    return x[k - 167:k + 1], names + [f"shared {i}" for i in range(x.shape[1] - len(names))]
+    names = town.columns + [f"physical {i}" for i in range(10)] + ["coming 6", "coming 12", "coming 24"]
+    return x[k - 167:k + 1], names + [f"river {i}" for i in range(x.shape[1] - len(names))]
 
 
 def main() -> None:
     from pipeline import basins, gauge_rain
-    from research import physical
+    from research import physical, river
 
     t, year = pl.lit(T.astype("datetime64[us]").item()), int(str(T)[:4])
     os.chdir(world)
@@ -36,6 +36,8 @@ def main() -> None:
     pl.read_parquet(repo / "data/dams.parquet").filter(pl.col("at") <= t - pl.duration(hours=2)).write_parquet("data/dams.parquet")
     pl.read_parquet(repo / "data/rain-forecast.parquet").filter(pl.col("at") <= t + pl.duration(hours=24)).write_parquet("data/rain-forecast.parquet")
     Path("data/oni.txt").write_text((repo / "data/oni.txt").read_text())
+    if not Path("data/raw").exists():
+        os.symlink(repo / "data/raw", "data/raw")  # only for the level curve, read from the years before the test
     basins.main()
     gauge_rain.main()
     for code in physical.TOWNS:
@@ -43,6 +45,11 @@ def main() -> None:
         with np.load(repo / kept) as saved:  # the fit saw only the years before, so it is the same in both
             np.savez(kept, **{k: saved[k] for k in saved if k in (f"past|{year}|p", f"past|{year}|line")})
         _, said = physical.one((code, "past", year))
+        np.savez(kept, **{f"past|{year}|{k}": v for k, v in said.items()})
+        kept = Path(f"data/river-{code}.npz")
+        with np.load(repo / kept) as saved:
+            np.savez(kept, **{f"past|{year}|p": saved[f"past|{year}|p"]})
+        _, said, _ = river.one((code, year))
         np.savez(kept, **{f"past|{year}|{k}": v for k, v in said.items()})
         (a, names), (b, _) = inputs(repo, code, year), inputs(world, code, year)
         os.chdir(world)

@@ -34,14 +34,14 @@ def main() -> None:
         models: dict[str, Pairs] = {}
         if (path := Path(f"data/hybrid-{code}-past.npz")).exists():
             with np.load(path) as saved:
-                for name in ("+ physical", "+ forecast", "+ specialist"):
+                for name in ("+ physical", "+ river", "river + trees", "together"):
                     models[name] = [tuple(saved[f"{name}|{h}"]) for h in HOURS]
         for kind, table in said.items():
             out = table[:, r].astype(float) * size[r] + middle[r]
             models[kind] = [(out[:, h, 0], np.maximum(out[:, h, 0], out[:, h, 1])) for h in range(2)]
         models["three networks"] = mean(models["before"], models["best1"], models["best2"])
-        if "+ forecast" in models:
-            models["trees and networks"] = mean(models["+ forecast"], models["three networks"])
+        if "together" in models:
+            models["together and networks"] = mean(models["together"], models["three networks"])
         models["river already high"] = [(now[:, r].astype(float),) * 2] * 2
         told = {n: {y for y in YEARS if np.isfinite(p[0][0][year == y]).sum() > 2000} for n, p in models.items()}
         common = sorted(set.intersection(*told.values()))
