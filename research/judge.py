@@ -3,9 +3,12 @@
 The rule "the river is already high" takes the exam too; a model that does not beat it is worth nothing.
 Rivers and years are kept apart by what the choice of recipe looked at. The last table sets the alarm
 line of each year with the years before it only, as it would be in real life.
-Run: uv run python research/judge.py   (reads data/said.npz, written by research/said.py)
+Run: uv run python research/judge.py [file]   (reads data/said.npz, written by research/said.py)
 """
+import sys
+
 import numpy as np
+import polars as pl
 from counting import floods, leads, wrong
 
 UNSEEN = {"86472600", "86780000", "86881000", "86895000", "86950000", "87160000", "87230000"}
@@ -28,8 +31,12 @@ def best(table: np.ndarray, rivers: int, limit: float) -> int:
 
 
 def main() -> None:
-    with np.load("data/said.npz") as saved:
+    with np.load(sys.argv[1] if len(sys.argv) > 1 else "data/said.npz") as saved:
         d = dict(saved)
+    # A reading that pipeline/clean.py throws away today judges nobody, whatever the networks were given.
+    good = pl.read_parquet("data/hourly.parquet", columns=["code", "at", "truth"]).drop_nulls("truth")
+    for r, code in enumerate(d["codes"]):
+        d["truth"][~np.isin(d["at"].astype("datetime64[h]"), good.filter(pl.col("code") == str(code))["at"].to_numpy().astype("datetime64[h]")), r] = np.nan
     year, codes = d["at"].astype("datetime64[Y]").astype(int) + 1970, [str(c) for c in d["codes"]]
     said = {name: d[f"past|{name}"] for name in ("before", "best1", "best2")}
     said["all three"] = (said["before"] + said["best1"] + said["best2"]) / 3
