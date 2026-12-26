@@ -19,8 +19,8 @@ from research.headwaters import basin, fit
 from research.physical import LAND
 from research.trial import HOURS, TOWNS, YEARS, score, table
 
-PLACES = ("86510000", "86720000", "86879300")
-MODES = ("other years", "past")
+PLACES = tuple(TOWNS)
+MODES = ("past",)  # learning from later years was never honest
 
 
 class Town:
@@ -30,18 +30,20 @@ class Town:
         self.code, self.flood = code, LEVELS[code][2]
         data, groups = table(code)
         self.data, water = basin(data, code)
-        self.columns = [c for g in ("river", "upstream", "rain", "speeding up", "dams", "dams speeding up") for c in groups[g]] + water
+        self.columns = [c for g in ("river", "upstream", "rain", "speeding up", "dams", "dams speeding up") for c in groups.get(g, [])] + water
         self.x = self.data.select(self.columns).to_numpy().astype(float)
         self.now, self.level = self.x[:, 0], self.data["truth"].to_numpy().astype(float)
         self.year = self.data["at"].dt.year().to_numpy()
-        self.size = self.flood - np.nanmedian(self.now)
         self.saved = np.load(f"data/physical-{code}.npz")
+        # The usual level comes from the years before the first test, or the specialist would know the future.
+        usual = np.nanmedian(self.now[self.year < min(int(k.split("|")[1]) for k in self.saved)])
+        self.size = self.flood - usual
         area = np.array([a for _, a, _ in LAND[code]], float)
         fallen = {n: self.data.select([f"{b}_{n}" for b, _, _ in LAND[code]]).to_numpy().astype(float) @ area / area.sum() for n in (6, 12, 24, 48)}
         nearest = TOWNS[code][1][-1]
         pick = self.data.select(*[f"rise{code}_{n}" for n in (1, 3, 6)], *[f"rise{nearest}_{n}" for n in (1, 3, 6)]).to_numpy().astype(float)
         rain = self.data.select("rain_1", "rain_3", "rain_6", "rain_12", "rain_24").to_numpy().astype(float)
-        self.shared = np.column_stack([(self.now - np.nanmedian(self.now)) / self.size, pick / self.size, *fallen.values(), rain])
+        self.shared = np.column_stack([(self.now - usual) / self.size, pick / self.size, *fallen.values(), rain])
         with np.load("data/network.npz") as saved:
             coming = saved["coming"][:, list(saved["codes"]).index(code)].astype(float)
         fall = np.append(0, np.cumsum(coming))

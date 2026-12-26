@@ -58,7 +58,7 @@ def one(job: tuple[str, str, int]) -> tuple[str, dict[str, np.ndarray]]:
 
 def main() -> None:
     code = sys.argv[1]
-    jobs = [(code, "other years", y) for y in YEARS] + [(code, "past", y) for y in YEARS if y >= 2022 or code != "86879300"]
+    jobs = [(code, "past", y) for y in YEARS if y >= 2022 or code != "86879300"]
     with ProcessPoolExecutor(int(sys.argv[2]) if len(sys.argv) > 2 else 5) as pool:
         found = dict(pool.map(one, jobs))
     np.savez_compressed(f"data/physical-{code}.npz", **{f"{key}|{k}": v for key, part in found.items() for k, v in part.items()})
