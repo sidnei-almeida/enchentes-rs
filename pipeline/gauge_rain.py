@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
-from pipeline.basins import BANDS, MISSING, weights
+from pipeline.basins import BANDS, MISSING, POINTS, weights
 
 OUT = Path("data/gauge-rain.parquet")
 REACH = 60  # km
@@ -17,11 +17,12 @@ WEEKS = 24 * 21
 LATE = 5
 
 
-def main() -> None:
+def build(points: dict[str, tuple[float, float]], out: Path) -> None:
+    """Rain of each band of each point, from the gauges that can be trusted at each hour."""
     files = sorted(Path("data/satellite").glob("????-??.npz"))
     months = [np.load(f) for f in files]
     lat, lon = months[0]["lat"], months[0]["lon"]
-    share = weights(lat, lon)
+    share = weights(lat, lon, points)
     needed = np.flatnonzero(sum(w for bands in share.values() for w in bands.values()) > 0)
     stations = pl.read_parquet("data/stations.parquet").select("code", "lat", "lon").unique("code")
     hourly = pl.scan_parquet("data/hourly.parquet").select("code", "at", "rain").drop_nulls().collect()
@@ -76,7 +77,11 @@ def main() -> None:
             columns[name] = np.where(enough, np.nan_to_num(rain) @ pulls / np.maximum(have, 1e-9), np.nan)
         whole = sum(bands.values())[needed] @ pull
         rows.append(pl.DataFrame({"code": [code] * len(hours), "at": hours, **columns, "gauges": (known & (whole > 0)).sum(1)}))
-    pl.concat(rows).fill_nan(None).write_parquet(OUT)
+    pl.concat(rows).fill_nan(None).write_parquet(out)
+
+
+def main() -> None:
+    build(POINTS, OUT)
 
 
 if __name__ == "__main__":
