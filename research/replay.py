@@ -15,6 +15,7 @@ import numpy as np
 import polars as pl
 
 from pipeline import live
+from pipeline.bed import known
 from pipeline.gauges import RAW
 from pipeline.next_rain import beside, day_before, likely
 from pipeline.towns import LEVELS
@@ -26,7 +27,7 @@ from research.trial import TOWNS
 def exam(code: str, hours: list[datetime]) -> list[dict]:
     """The forecasts of the same models over the whole tables."""
     kept, water = (pickle.loads(Path(f"data/final/{name}.pkl").read_bytes()) for name in (code, f"water-{code}"))
-    town = hybrid.Town(code, *({f"past|{final.NEXT}|{k}": v for k, v in water[part].items()} for part in ("river", "physical")))
+    town = hybrid.Town(code, *({f"past|{final.NEXT}|{k}": v for k, v in water[part].items()} for part in ("river", "physical")), bed=known(code, final.NEXT))
     clock, view, out = town.data["at"].to_list(), blind.View(town, final.NEXT), []
     unseen = np.hstack([view.x, blind.last_seen(view.now, view.rise, view.alone, blind.silence(view.now))])
     for hour in hours:

@@ -11,12 +11,14 @@ import numpy as np
 import polars as pl
 
 from pipeline.basins import BANDS, POINTS, weights
+from pipeline.bed import USED, moved, step
 from pipeline.clean import gated
 from pipeline.forecast_rain import POINTS as FORECAST
 from pipeline.gauge_rain import REACH, WRONG_CLOCK
 from pipeline.gauges import RAW
 from pipeline.live import WINDOW
 from pipeline.next_rain import RINGS
+from research.final import NEXT
 from research.river import CENTRE
 from research.trial import TOWNS
 
@@ -33,6 +35,7 @@ def main() -> None:
         lat, lon = month["lat"], month["lon"]
     share = weights(lat, lon)
     np.savez_compressed(out / "weights.npz", **{f"{code}|{name}": share[code][name] for code in POINTS for name in BANDS})
+    np.savez(out / "bed.npz", **{f"{code}|{NEXT}|{name}": part for code in USED for name, part in zip(("level", "step"), step(code, moved(code, NEXT), NEXT), strict=True)})
     need = np.flatnonzero(sum(w for bands in share.values() for w in bands.values()) > 0)
     around = stations.filter(pl.col("code").is_in(lately), ~pl.col("code").is_in(WRONG_CLOCK))
     x, y = around["lon"].to_numpy(), around["lat"].to_numpy()

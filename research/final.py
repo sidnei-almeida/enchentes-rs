@@ -2,7 +2,7 @@
 
 One file per town in data/final, read by pipeline/live.py. Nothing here is judged; the exams are in research/hybrid.py
 and research/blind.py, where each year is forecast only from the ones before.
-Run: python -m research.final [processes] [again], where again keeps the physical models and learns only the rest.
+Run: python -m research.final [processes] [again] [gauge ...], where again keeps the physical models and learns only the rest.
 """
 import pickle
 import sys
@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
+from pipeline.bed import known, moved
 from research import blind, hybrid, physical, river
 from research.trial import TOWNS
 
@@ -21,12 +22,12 @@ AHEAD = (6, 12)
 
 def water(code: str) -> tuple[str, dict]:
     """The two physical models and the rain to come."""
-    rain: dict = {}
-    _, said, _ = river.one((code, NEXT), rain)
-    _, first = physical.one((code, "past", NEXT))
-    _, land = physical.load(code)
+    rain, bed = {}, known(code, NEXT)
+    _, said, _ = river.one((code, NEXT), rain, bed)
+    _, first = physical.one((code, "past", NEXT), bed)
+    _, land = physical.load(code, bed)
     first = rounded(land, first)
-    curve = river.Curve(code, range(2018, NEXT), float(land.area.sum()))
+    curve = river.Curve(code, range(2018, NEXT), float(land.area.sum()), moved(code, bed))
     kept = {"rain": rain, "curve": curve, "river": said, "physical": first}
     (OUT / f"water-{code}.pkl").write_bytes(pickle.dumps(kept))
     return code, kept
@@ -40,7 +41,7 @@ def rounded(land: physical.Watershed, first: dict) -> dict:
 
 def again(code: str) -> tuple[str, dict]:
     kept = pickle.loads((OUT / f"water-{code}.pkl").read_bytes())
-    kept["physical"] = rounded(physical.load(code)[1], kept["physical"])
+    kept["physical"] = rounded(physical.load(code, known(code, NEXT))[1], kept["physical"])
     (OUT / f"water-{code}.pkl").write_bytes(pickle.dumps(kept))
     return code, kept
 
@@ -60,12 +61,13 @@ def learn(job: tuple) -> object:
 
 def main() -> None:
     OUT.mkdir(exist_ok=True)
-    models: dict = {code: {} for code in TOWNS}
+    towns = [code for code in TOWNS if code in sys.argv] or list(TOWNS)
+    models: dict = {code: {} for code in towns}
     with ProcessPoolExecutor(int(sys.argv[1]) if len(sys.argv) > 1 else 5) as pool:
-        kept = dict(pool.map(again if "again" in sys.argv else water, TOWNS))
+        kept = dict(pool.map(again if "again" in sys.argv else water, towns))
         jobs = {}
-        for code in TOWNS:
-            town = hybrid.Town(code)
+        for code in towns:
+            town = hybrid.Town(code, bed=known(code, NEXT))
             town.river, town.before = ({f"past|{NEXT}|{k}": v for k, v in kept[code][part].items()} for part in ("river", "physical"))
             for hours in AHEAD:
                 truth = np.append(town.level[hours:], np.full(hours, np.nan))
@@ -77,7 +79,7 @@ def main() -> None:
                 jobs[code, "blind", hours] = pool.submit(learn, ("blind", (view.x, view.now, view.rise, view.alone, view.base(hours), truth, town.year, NEXT, town.line, view.gauges)))
         for (code, name, hours), job in jobs.items():
             models[code][name, hours] = job.result()
-    for code in TOWNS:
+    for code in towns:
         numbers = {"river": kept[code]["river"]["p"], "physical": kept[code]["physical"]["p"], "line": kept[code]["physical"]["line"]}
         (OUT / f"{code}.pkl").write_bytes(pickle.dumps({"numbers": numbers, "rain": kept[code]["rain"], "curve": kept[code]["curve"], "models": models[code]}))
         print(TOWNS[code][0], len(models[code]), "models", (OUT / f"{code}.pkl").stat().st_size // 1000, "kB")

@@ -9,6 +9,7 @@ from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 
+from pipeline.bed import known, moved
 from pipeline.next_rain import day_before
 from pipeline.river import AHEAD, Curve, River
 from pipeline.towns import LEVELS
@@ -36,7 +37,8 @@ def watch(code: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     river, top = River(land.gauges, land.area, land.distance), np.full(len(level), np.nan)
     with np.load(f"data/river-{code}.npz") as fits:
         for test_year in sorted({int(k.split("|")[1]) for k in fits}):
-            asked, curve = np.flatnonzero(year == test_year), Curve(code, range(2018, test_year), float(land.area.sum()))
+            bed = known(code, test_year)
+            asked, curve = np.flatnonzero(year == test_year), Curve(code, range(2018, test_year), float(land.area.sum()), moved(code, bed))
             seen = np.where(np.isfinite(now), curve.to_flow(np.nan_to_num(now)), 0)
             top[asked] = storm_here(river, curve, fits[f"past|{test_year}|p"], seen, near, asked)
     top[np.isnan(now)] = np.nan

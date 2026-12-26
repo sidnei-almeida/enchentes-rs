@@ -26,6 +26,7 @@ import numpy as np
 import polars as pl
 
 from pipeline import basins, gauge_rain, satellite
+from pipeline.bed import known
 from pipeline.clean import clean
 from pipeline.next_rain import beside, day_before, tell
 from pipeline.river import River
@@ -155,7 +156,7 @@ def assemble(base: Path, state: Path, world: Path, hour: datetime) -> None:
     until, told = datetime.fromisoformat((base / "until.txt").read_text().strip()), hour + timedelta(hours=24)
     (world / "recent/data/satellite").mkdir(parents=True)
     (world / "data").mkdir()
-    for name in ("stations.parquet", "weights.npz", "oni.txt", "rain-forecast.parquet"):
+    for name in ("stations.parquet", "weights.npz", "bed.npz", "oni.txt", "rain-forecast.parquet"):
         for place in (world / "data", world / "recent/data"):
             (place / name).symlink_to((base / name).resolve())
     frames = [pl.read_parquet(base / "hourly.parquet")]
@@ -203,7 +204,7 @@ def forecast(code: str, base: Path) -> dict:
 
     kept = pickle.loads((base / "final" / f"{code}.pkl").read_bytes())
     numbers, curve, line, year = kept["numbers"], kept["curve"], LEVELS[code][2], final.NEXT
-    data, land = physical.load(code)
+    data, land = physical.load(code, known(code, year))
     k, count = data.height - 25, data.height
     asked, now = np.array([k]), data[f"now{code}"].to_numpy().astype(float)
     seen = np.where(np.isfinite(now), curve.to_flow(np.nan_to_num(now)), 0)
@@ -220,7 +221,7 @@ def forecast(code: str, base: Path) -> dict:
                 said[f"{name}{what}{end}"] = np.full(count, value)
             said[f"{name}top{end}"] = np.full(count, ahead.max())
     town = hybrid.Town(code, {f"past|{year}|{key}": value.astype(np.float32) for key, value in said.items()},
-                       {f"past|{year}|{key}": value.astype(np.float32) for key, value in physical.speak(land, numbers["physical"].astype(float), numbers["line"].astype(float)).items()})
+                       {f"past|{year}|{key}": value.astype(np.float32) for key, value in physical.speak(land, numbers["physical"].astype(float), numbers["line"].astype(float)).items()}, known(code, year))
     here, view, models = slice(k, k + 1), blind.View(town, year), kept["models"]
     unseen = np.hstack([view.x, blind.last_seen(view.now, view.rise, view.alone, blind.silence(view.now))])[here]
     without = {h: models["blind", h](unseen, view.base(h)[here])[:, 0] for h in blind.AHEAD}

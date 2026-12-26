@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
+from pipeline.bed import known
 from pipeline.watershed import Watershed, as_level
 from research.headwaters import live_rain
 from research.trial import HOURS, TOWNS, YEARS, table
@@ -66,7 +67,7 @@ def main() -> None:
     code = sys.argv[1]
     jobs = [(code, "past", y) for y in YEARS if y >= 2022 or code != "86879300"]
     with ProcessPoolExecutor(int(sys.argv[2]) if len(sys.argv) > 2 else 5) as pool:
-        found = dict(pool.map(one, jobs))
+        found = dict(pool.map(one, jobs, [known(code, y) for _, _, y in jobs]))
     np.savez_compressed(f"data/physical-{code}.npz", **{f"{key}|{k}": v for key, part in found.items() for k, v in part.items()})
     print(TOWNS[code][0], "done")
 

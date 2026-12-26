@@ -19,6 +19,7 @@ from sklearn.linear_model import Ridge
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
+from pipeline.bed import known
 from pipeline.towns import LEVELS
 from research.headwaters import basin
 from research.trial import HOURS, TOWNS, YEARS, score, table
@@ -145,6 +146,8 @@ def main() -> None:
     with ProcessPoolExecutor(int(sys.argv[1]) if len(sys.argv) > 1 else 5) as pool:
         for code, town in towns.items():
             for year in town.years:
+                bed = known(code, year)
+                town = Town(code, bed=bed) if bed else towns[code]
                 for hours in HOURS:
                     truth = town.data["truth"].shift(-hours).to_numpy().astype(float)
                     rises, likely = town.flood(year, hours)

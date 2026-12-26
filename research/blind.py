@@ -4,7 +4,7 @@ The other gauges, the rain and the physical model go on; of the town only the la
 It learns on hours whose gauge was well, as if it had been silent for a time drawn by lot, and is examined twice:
   - with the gauge switched off for 3, 6, 12, 24 hours or for good, in years not yet seen;
   - on silences that were real, judged by the readings that only the bulletins of the survey kept (pipeline/official.py).
-Needs research/river.py. Writes data/blind-<gauge>.npz. Run: python -m research.blind [processes]
+Needs research/river.py. Writes data/blind-<gauge>.npz. Run: python -m research.blind [processes] [gauge ...]
 """
 import sys
 from concurrent.futures import ProcessPoolExecutor
@@ -13,6 +13,7 @@ from datetime import timedelta
 import numpy as np
 import polars as pl
 
+from pipeline.bed import known
 from research.counting import floods, leads, wrong
 from research.hybrid import Model, Town
 from research.trial import TOWNS
@@ -86,10 +87,12 @@ def fit(job: tuple) -> tuple[np.ndarray, dict[str, np.ndarray]]:
 
 
 def main() -> None:
-    towns, jobs = {code: Town(code) for code in TOWNS}, {}
+    towns, jobs = {code: Town(code) for code in TOWNS if len(sys.argv) < 3 or code in sys.argv[2:]}, {}
     with ProcessPoolExecutor(int(sys.argv[1]) if len(sys.argv) > 1 else 5) as pool:
         for code, town in towns.items():
             for year in town.years:
+                bed = known(code, year)
+                town = Town(code, bed=bed) if bed else towns[code]
                 view = View(town, year)
                 for hours in AHEAD:
                     truth = np.append(town.level[hours:], np.full(hours, np.nan))
@@ -139,8 +142,11 @@ def main() -> None:
         lead = np.concatenate([r[1] for r in rows])
         now, six, twelve = (np.concatenate([r[0][k] for r in rows]).mean() for k in (2, 0, 1))
         print(f"   {name:9} now {now:4.0f}  6 h {six:4.0f}  12 h {twelve:4.0f} cm | {(lead >= 3).sum()}/{len(lead)} floods, median {np.median(lead):.1f} h, {sum(r[2] for r in rows) / sum(r[3] for r in rows):.2f} false a town a year")
+    if not real:  # the survey writes no bulletins about some towns
+        return
     table = pl.DataFrame(real, schema=["town", "at", "came", "flood", "now", "blind_now", "said_6h", "blind_6h", "said_12h", "blind_12h"], orient="row")
-    table.write_parquet("data/blind-real.parquet")
+    if len(sys.argv) < 3:
+        table.write_parquet("data/blind-real.parquet")
     print(f"== real silences: {len(table)} readings that only the bulletins have")
     for h in ("now", "said_6h", "said_12h"):
         miss = (table[h] - table["came"]).drop_nans()

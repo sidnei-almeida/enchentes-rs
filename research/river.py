@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-from pipeline.bed import moved
+from pipeline.bed import known, moved
 from pipeline.next_rain import beside, day_before, likely
 from pipeline.river import AHEAD, NAMES, Curve, River
 from research.physical import load
@@ -66,7 +66,7 @@ def main() -> None:
     code = sys.argv[1]
     years = [y for y in YEARS if y >= 2022 or code != "86879300"]
     with ProcessPoolExecutor(int(sys.argv[2]) if len(sys.argv) > 2 else 6) as pool:
-        found = list(pool.map(one, [(code, y) for y in years]))
+        found = list(pool.map(one, [(code, y) for y in years], [None] * len(years), [known(code, y) for y in years]))
     np.savez_compressed(f"data/river-{code}.npz", **{f"past|{y}|{k}": v for y, part, _ in found for k, v in part.items()})
     for y, part, miss in found:
         print(TOWNS[code][0], y, f"miss {miss:.0f} cm", " ".join(f"{n} {v:.2f}" for n, v in zip(NAMES, part["p"].mean(0), strict=True)))
