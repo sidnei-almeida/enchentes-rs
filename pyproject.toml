@@ -20,6 +20,7 @@ report = [
     "matplotlib>=3.10",
 ]
 risk = [
+    "rasterio>=1.5.2",
     "shapely>=2.2.0",
 ]
 
