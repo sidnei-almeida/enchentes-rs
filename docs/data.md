@@ -46,7 +46,7 @@ sounds when the forecast for 6 or 12 hours ahead reaches the town's flood level.
 |:--|:--:|:--:|:--:|
 | Muçum | 6 of 6 | 8 h | 2 |
 | Encantado | 11 of 11 | 9 h | 3 |
-| Estrela and Lajeado (from 2022) | 9 of 9 | 10 h | 0 |
+| Estrela and Lajeado (from 2024) | 9 of 9 | 10 h | 0 |
 | São Sebastião do Caí | 17 of 18 | 10 h | 7, five of them within 1 m |
 | Montenegro | 17 of 17 | 12 h | 1 |
 
@@ -89,7 +89,9 @@ the rain did. What the forecast made at 08:00 said about 20:00:
 - **What is left** is the rain still to fall: 46 to 71 mm after 08:00. Weather models of that day had 22 to 39 mm.
 - This one flood guided the choices, so the table is not independent proof. The averages also improved: error 12 hours
   ahead went from 2.46 to 2.06 m in Muçum and from 1.74 to 1.67 m in Encantado, learning only from the past. In Estrela
-  it did not improve.
+  almost nothing changed.
+- **A new gauge cannot warn yet.** Estrela has readings since late 2020. Learning only from the past, its four floods of
+  2022 are missed for lack of history; learning from the other years, all 16 since 2022 are caught.
 
 **To fix:** the high side of the forecast sometimes falls below the middle; peaks lost by the gauges are not in the
 score; the same years were used to compare the sources, so real results may be a little worse.
