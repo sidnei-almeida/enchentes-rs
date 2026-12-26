@@ -20,21 +20,25 @@ SHARE = 0.7  # of the rain at the wettest point of the region; a whole basin nev
 FAR = 48  # hours of warning that a watch can be credited with
 
 
+def storm_here(river: River, curve: Curve, fits: np.ndarray, seen: np.ndarray, near: np.ndarray, asked: np.ndarray) -> np.ndarray:
+    """Highest level of the next 24 hours if most of the worst storm forecast nearby fell on this basin."""
+    total, longer = np.vstack([np.zeros(near.shape[1]), np.cumsum(near, 0)]), np.vstack([near, np.zeros((AHEAD, near.shape[1]))])
+    wettest = (total[np.minimum(asked + 1 + AHEAD, len(near))] - total[asked + 1]).argmax(1)
+    rain = SHARE * longer[asked[:, None] + 1 + np.arange(AHEAD), wettest[:, None]]
+    return np.mean([curve.to_level(river.run(p, seen, asked, rain)[1]).max(1) for p in np.atleast_2d(fits)], 0)
+
+
 def watch(code: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Highest level of the next 24 hours if the storm forecast nearby fell here, for the years of test."""
     data, land = load(code)
     level, year = data["truth"].to_numpy().astype(float), data["at"].dt.year().to_numpy()
     now, near = data[f"now{code}"].to_numpy().astype(float), day_before(data["at"])
-    river, count = River(land.gauges, land.area, land.distance), len(level)
-    total, longer = np.vstack([np.zeros(near.shape[1]), np.cumsum(near, 0)]), np.vstack([near, np.zeros((AHEAD, near.shape[1]))])
-    top = np.full(count, np.nan)
+    river, top = River(land.gauges, land.area, land.distance), np.full(len(level), np.nan)
     with np.load(f"data/river-{code}.npz") as fits:
         for test_year in sorted({int(k.split("|")[1]) for k in fits}):
             asked, curve = np.flatnonzero(year == test_year), Curve(code, range(2018, test_year), float(land.area.sum()))
             seen = np.where(np.isfinite(now), curve.to_flow(np.nan_to_num(now)), 0)
-            wettest = (total[np.minimum(asked + 1 + AHEAD, count)] - total[asked + 1]).argmax(1)
-            rain = SHARE * longer[asked[:, None] + 1 + np.arange(AHEAD), wettest[:, None]]
-            top[asked] = np.mean([curve.to_level(river.run(p, seen, asked, rain)[1]).max(1) for p in np.atleast_2d(fits[f"past|{test_year}|p"])], 0)
+            top[asked] = storm_here(river, curve, fits[f"past|{test_year}|p"], seen, near, asked)
     top[np.isnan(now)] = np.nan
     np.savez(f"data/watch-{code}.npz", top=top.astype(np.float32))
     return level, year, top

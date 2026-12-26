@@ -33,6 +33,10 @@ def read(message: bytes) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
         eccodes.codes_release(grib)
 
 
+def tenths(rain: np.ndarray) -> np.ndarray:
+    return np.where((rain >= 0) & (rain <= HIGHEST), np.round(rain * 10), MISSING).astype(np.uint16)
+
+
 def month(when: tuple[int, int]) -> str:
     year, number = when
     path = FOLDER / f"{year}-{number:02}.npz"
@@ -62,7 +66,7 @@ def month(when: tuple[int, int]) -> str:
     known = [r is not None for r in rows]
     table = np.full((len(rows), len(lat)), MISSING, np.uint16)
     rain = np.stack([r for r in rows if r is not None])
-    table[known] = np.where((rain >= 0) & (rain <= HIGHEST), np.round(rain * 10), MISSING).astype(np.uint16)
+    table[known] = tenths(rain)
     np.savez_compressed(path.with_suffix(".part.npz"), rain=table, lat=lat, lon=lon, hours=np.array(hours, "datetime64[h]"))
     path.with_suffix(".part.npz").rename(path)
     return f"{path.stem} {sum(known)} of {len(hours)} hours"

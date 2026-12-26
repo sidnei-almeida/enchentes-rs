@@ -48,46 +48,82 @@ def beside(at: pl.Series, lat: float, lon: float) -> np.ndarray:
     return np.stack([grid.join(mean.filter(cell=c), on="at", how="left").sort("at")["rain"].fill_null(0).to_numpy() for c in range(6 * len(RINGS))], 1)
 
 
-def likely(rain: np.ndarray, coming: np.ndarray, near: np.ndarray, sides: np.ndarray, year: np.ndarray, test_year: int, asked: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+class Hours:
+    """The hours of a basin as the forecast of rain reads them. Rounded, or a millionth of a millimetre moves an hour to the other side of a split."""
+
+    def __init__(self, rain: np.ndarray, coming: np.ndarray, near: np.ndarray, sides: np.ndarray) -> None:
+        self.count, self.here = len(rain), np.arange(len(rain))
+        self.fell, self.told, self.points, beyond = (np.vstack([np.zeros((1, v.shape[1])), np.cumsum(np.round(np.nan_to_num(v), 2), 0)])
+                                                     for v in (rain[:, None], coming[:, None], near, sides))
+        self.now = np.hstack([self.last(self.fell, n) for n in (3, 6, 12, 24, 48)] + [self.last(self.told, 6)] + [self.last(beyond, n) for n in (3, 6)])
+        self.stormy = (self.last(self.fell, 24)[:, 0] > 15) | (self.ahead(self.told, 24)[:, 0] > 8) | (self.ahead(self.points, 24).max(1) > 25)
+        self.whole = self.here + AHEAD + 1 < self.count
+
+    def last(self, total: np.ndarray, n: int) -> np.ndarray:
+        return np.round(total[self.here + 1] - total[np.maximum(self.here + 1 - n, 0)], 2)
+
+    def ahead(self, total: np.ndarray, n: int) -> np.ndarray:  # what was issued the day before reaches 24 hours and no more
+        return np.round(total[np.minimum(self.here + 1 + min(n, AHEAD), self.count)] - total[self.here + 1], 2)
+
+    def inputs(self, n: int) -> np.ndarray:
+        told, points = self.ahead(self.told, n), self.ahead(self.points, n)
+        return np.hstack([told, points.max(1, keepdims=True), self.ahead(self.points, n + 12).max(1, keepdims=True), points.mean(1, keepdims=True), self.now])
+
+    def spread(self, said: dict[int, tuple[np.ndarray, np.ndarray]]) -> tuple[np.ndarray, np.ndarray]:
+        """From the rain of the next 3, 6, 12 and 24 hours to the rain of each hour. In calm weather the forecast is enough."""
+        middle, high = np.zeros((self.count, AHEAD)), np.zeros((self.count, AHEAD))
+        done, start = np.zeros((self.count, 2)), 0
+        for n, (mean, top) in said.items():
+            both = np.where(self.stormy[:, None], np.column_stack([mean, np.maximum(top, mean)]), self.ahead(self.told, n))
+            both = np.maximum(both, done)
+            for side, out in enumerate((middle, high)):
+                out[:, start:n] = ((both[:, side] - done[:, side]) / (n - start))[:, None]
+            done, start = both, n
+        return middle, high
+
+
+def few(x: np.ndarray, mean: np.ndarray) -> np.ndarray:
+    return np.column_stack([np.maximum(mean, 0), x[:, 0], x[:, 2], x[:, 5]])
+
+
+def likely(rain: np.ndarray, coming: np.ndarray, near: np.ndarray, sides: np.ndarray, year: np.ndarray, test_year: int, asked: np.ndarray,
+           keep: dict | None = None) -> tuple[np.ndarray, np.ndarray]:
     """Rain of each of the next 24 hours: the likely one, and the one passed by one storm in seven.
 
     Each year is answered by a fit that did not see it, and the year in test by the years before only.
+    `keep` receives what was learned from all the years before the test, for `tell`.
     """
-    count = len(rain)
-    # Rounded, or a millionth of a millimetre moves an hour to the other side of a split.
-    fell, told, points, beyond = (np.vstack([np.zeros((1, v.shape[1])), np.cumsum(np.round(np.nan_to_num(v), 2), 0)]) for v in (rain[:, None], coming[:, None], near, sides))
-    here = np.arange(count)
-
-    def last(total: np.ndarray, n: int) -> np.ndarray:
-        return np.round(total[here + 1] - total[np.maximum(here + 1 - n, 0)], 2)
-
-    def ahead(total: np.ndarray, n: int) -> np.ndarray:  # what was issued the day before reaches 24 hours and no more
-        return np.round(total[np.minimum(here + 1 + min(n, AHEAD), count)] - total[here + 1], 2)
-
-    now = np.hstack([last(fell, n) for n in (3, 6, 12, 24, 48)] + [last(told, 6)] + [last(beyond, n) for n in (3, 6)])
-    stormy = (last(fell, 24)[:, 0] > 15) | (ahead(told, 24)[:, 0] > 8) | (ahead(points, 24).max(1) > 25)
-    whole = here + AHEAD + 1 < count
-    middle, high = np.zeros((count, AHEAD)), np.zeros((count, AHEAD))
-    done, start = np.zeros((count, 2)), 0
+    hours, said = Hours(rain, coming, near, sides), {}
+    folds = [*np.unique(year[year < test_year]), test_year]
     for n in (3, 6, 12, 24):
-        x = np.hstack([ahead(told, n), ahead(points, n).max(1, keepdims=True), ahead(points, n + 12).max(1, keepdims=True), ahead(points, n).mean(1, keepdims=True), now])
-        y = np.where(whole, fell[np.minimum(here + 1 + n, count), 0] - fell[here + 1, 0], np.nan)
-        mean = np.zeros(count)
-        past = stormy & whole & (year < test_year) & (np.roll(year, -AHEAD) < test_year)
-        for fold in np.unique(year[year <= test_year]):
-            learn, tell = np.flatnonzero(past & (year != fold))[::2], stormy & (year == fold)
-            if len(learn) < 500 or not tell.any():
+        x, fell = hours.inputs(n), hours.fell
+        y = np.where(hours.whole, fell[np.minimum(hours.here + 1 + n, hours.count), 0] - fell[hours.here + 1, 0], np.nan)
+        mean = np.zeros(hours.count)
+        past = hours.stormy & hours.whole & (year < test_year) & (np.roll(year, -AHEAD) < test_year)
+        for fold in folds:
+            learn, tell = np.flatnonzero(past & (year != fold))[::2], hours.stormy & (year == fold)
+            if len(learn) < 500 or not (tell.any() or (keep is not None and fold == test_year)):
                 continue
             trees = HistGradientBoostingRegressor(max_iter=120, learning_rate=0.05, min_samples_leaf=60, l2_regularization=10, max_leaf_nodes=12, max_features=0.5, random_state=0)
             line = make_pipeline(StandardScaler(), Ridge(300))
-            mean[tell] = (trees.fit(x[learn], y[learn]).predict(x[tell]) + line.fit(x[learn], y[learn]).predict(x[tell])) / 2
-        few = np.column_stack([np.maximum(mean, 0), x[:, 0], x[:, 2], now[:, 1]])
+            trees.fit(x[learn], y[learn]), line.fit(x[learn], y[learn])
+            if tell.any():
+                mean[tell] = (trees.predict(x[tell]) + line.predict(x[tell])) / 2
         learn = np.flatnonzero(past & (mean != 0))[::3]
-        top = QuantileRegressor(quantile=0.85, alpha=0, solver="highs").fit(few[learn], y[learn]).predict(few)
-        # In calm weather the forecast is enough.
-        both = np.where(stormy[:, None], np.column_stack([mean, np.maximum(top, mean)]), x[:, :1])
-        both = np.maximum(both, done)
-        for side, out in enumerate((middle, high)):
-            out[:, start:n] = ((both[:, side] - done[:, side]) / (n - start))[:, None]
-        done, start = both, n
+        top = QuantileRegressor(quantile=0.85, alpha=0, solver="highs").fit(few(x, mean)[learn], y[learn])
+        said[n] = mean, top.predict(few(x, mean))
+        if keep is not None:
+            keep[n] = trees, line, top
+    middle, high = hours.spread(said)
+    return middle[asked], high[asked]
+
+
+def tell(kept: dict, rain: np.ndarray, coming: np.ndarray, near: np.ndarray, sides: np.ndarray, asked: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The same two answers, now, from what was learned."""
+    hours, said = Hours(rain, coming, near, sides), {}
+    for n, (trees, line, top) in kept.items():
+        x = hours.inputs(n)
+        mean = np.where(hours.stormy, (trees.predict(x) + line.predict(x)) / 2, 0)
+        said[n] = mean, top.predict(few(x, mean))
+    middle, high = hours.spread(said)
     return middle[asked], high[asked]

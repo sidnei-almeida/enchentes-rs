@@ -37,15 +37,15 @@ CAI = {
 SCHEMA = {"at": pl.String, "level": pl.Float64, "flow": pl.Float64, "rain": pl.Float64}
 
 
-def fetch(code: str, first: date, last: date) -> pl.DataFrame:
+def fetch(code: str, first: date, last: date, tries: int = 6, wait: int = 120) -> pl.DataFrame:
     url = f"{SERVICE}?codEstacao={code}&dataInicio={first:%d/%m/%Y}&dataFim={last:%d/%m/%Y}"
-    for attempt in range(6):
+    for attempt in range(tries):
         try:
-            with urllib.request.urlopen(url, timeout=120) as reply:
+            with urllib.request.urlopen(url, timeout=wait) as reply:
                 root = ET.fromstring(reply.read())
             break
         except (OSError, ET.ParseError):
-            if attempt == 5:
+            if attempt == tries - 1:
                 raise
             time.sleep(2 * 2**attempt)
     number = lambda row, tag: float(text) if (text := (row.findtext(tag) or "").strip()) else None

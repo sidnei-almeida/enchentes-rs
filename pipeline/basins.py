@@ -12,7 +12,7 @@ import polars as pl
 import shapefile
 
 SHAPES = "data/basins/hybas_sa_lev09_v1c.shp"
-OUT = Path("data/basin-rain.parquet")
+OUT, KEPT = Path("data/basin-rain.parquet"), Path("data/weights.npz")
 MISSING = 65535
 # Longitude and latitude of each gauge.
 POINTS = {
@@ -66,6 +66,9 @@ def drainage(points: dict[str, tuple[float, float]]) -> tuple[dict, dict[str, in
 
 def weights(lat: np.ndarray, lon: np.ndarray, points: dict[str, tuple[float, float]] = POINTS) -> dict[str, dict[str, np.ndarray]]:
     """Share of each rain cell in each band of each town."""
+    if KEPT.exists() and points is POINTS:  # the live forecast carries the answer and not the 100 MB of drainage
+        with np.load(KEPT) as kept:
+            return {code: {name: kept[f"{code}|{name}"] for name in BANDS} for code in points}
     basins, home, above = drainage(points)
     # Sixteen points in each cell, so a cell cut by a watershed counts in part.
     step = np.array([-0.0375, -0.0125, 0.0125, 0.0375])

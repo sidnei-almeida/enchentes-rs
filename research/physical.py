@@ -39,6 +39,12 @@ def load(code: str) -> tuple[pl.DataFrame, Watershed]:
     return data, Watershed(grid, gauges, area, distance, coming)
 
 
+def speak(land: Watershed, p: np.ndarray, line: np.ndarray) -> dict[str, np.ndarray]:
+    """What the model says at every hour with no more rain: the level now, some hours ahead and the highest of the next day."""
+    said = {h: as_level(land.flow(p, h, live=True), p, line) for h in (0, *AHEAD)}
+    return {"now": said[0], "top": np.max([said[h] for h in AHEAD], 0)} | {f"h{h}": said[h] for h in HOURS}
+
+
 def one(job: tuple[str, str, int]) -> tuple[str, dict[str, np.ndarray]]:
     code, mode, test_year = job
     data, land = load(code)
@@ -49,10 +55,9 @@ def one(job: tuple[str, str, int]) -> tuple[str, dict[str, np.ndarray]]:
         p, line = saved[f"{key}|p"].astype(float), saved[f"{key}|line"].astype(float)
     else:
         p, line = land.fit(level, year < test_year if mode == "past" else year != test_year)
-    said = {h: as_level(land.flow(p, h, live=True), p, line) for h in (0, *AHEAD)}
     more = {h: as_level(land.flow(p, h, live=True, forecast=True), p, line) for h in AHEAD}
-    out = {"topf": np.max([more[h] for h in AHEAD], 0), "now": said[0], "top": np.max([said[h] for h in AHEAD], 0), "whole": as_level(land.flow(p), p, line), "p": p, "line": line}
-    out |= {f"h{h}": said[h] for h in HOURS} | {f"h{h}f": more[h] for h in HOURS}
+    out = speak(land, p, line) | {"topf": np.max([more[h] for h in AHEAD], 0), "whole": as_level(land.flow(p), p, line), "p": p, "line": line}
+    out |= {f"h{h}f": more[h] for h in HOURS}
     return key, {k: v.astype(np.float32) for k, v in out.items()}
 
 

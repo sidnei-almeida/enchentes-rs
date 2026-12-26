@@ -28,59 +28,88 @@ NAMES = ("+ physical", "+ river", "river + trees", "river alone", "together")
 MOMENTS = ((4, 12), (6, 12), (8, 12), (8, 6), (10, 6), (12, 6))  # hours of 2023-09-04 and how far ahead
 
 
-def complete(x: np.ndarray, train: np.ndarray, gauges: list[list[int]], usual: np.ndarray) -> np.ndarray:
-    """Fills what a silent gauge would say from everything else known at that hour. The usual value would mean a calm river."""
-    gone = np.isnan(x)
-    full = np.where(gone, usual, x)
-    middle, spread, some = full[train].mean(0), full[train].std(0) + 1e-6, np.flatnonzero(train)[::3]
-    for _ in range(2):  # twice, so that two silent gauges do not read each other as calm
-        for mine in gauges:
-            silent = gone[:, mine].any(1)
-            heard = some[~silent[some]]
-            if not silent.any() or len(heard) < 1000:
-                continue
-            rest = np.setdiff1d(np.arange(x.shape[1]), mine)
-            line = Ridge(100).fit((full[np.ix_(heard, rest)] - middle[rest]) / spread[rest], full[np.ix_(heard, mine)])
-            told = line.predict((full[np.ix_(silent, rest)] - middle[rest]) / spread[rest])
+class Filling:
+    """What a silent gauge would say, from everything else known at that hour. The usual value would mean a calm river."""
+
+    def __init__(self, x: np.ndarray, train: np.ndarray, gauges: list[list[int]], usual: np.ndarray) -> None:
+        self.usual, self.lines = usual, []
+        gone = np.isnan(x)
+        full = np.where(gone, usual, x)
+        self.middle, self.spread, some = full[train].mean(0), full[train].std(0) + 1e-6, np.flatnonzero(train)[::3]
+        for _ in range(2):  # twice, so that two silent gauges do not read each other as calm
+            for mine in gauges:
+                heard = some[~gone[np.ix_(some, mine)].any(1)]
+                if len(heard) < 1000:
+                    continue
+                rest = np.setdiff1d(np.arange(x.shape[1]), mine)
+                line = Ridge(100).fit((full[np.ix_(heard, rest)] - self.middle[rest]) / self.spread[rest], full[np.ix_(heard, mine)])
+                self.lines.append((mine, rest, line))
+                self.tell(full, gone, *self.lines[-1])
+
+    def tell(self, full: np.ndarray, gone: np.ndarray, mine: list[int], rest: np.ndarray, line: Ridge) -> None:
+        silent = gone[:, mine].any(1)
+        if silent.any():
+            told = line.predict((full[np.ix_(silent, rest)] - self.middle[rest]) / self.spread[rest])
             full[np.ix_(silent, mine)] = np.where(gone[np.ix_(silent, mine)], told, full[np.ix_(silent, mine)])
-    return full
+
+    def __call__(self, x: np.ndarray) -> np.ndarray:
+        gone = np.isnan(x)
+        full = np.where(gone, self.usual, x)
+        for line in self.lines:
+            self.tell(full, gone, *line)
+        return full
+
+
+class Model:
+    """The rise learned from the hours of training: a line that goes on beyond the record, and trees that correct it."""
+
+    def __init__(self, x: np.ndarray, change: np.ndarray, train: np.ndarray, weight: np.ndarray, gauges: list[list[int]],
+                 groups: list[list[int]] | None = None, dice: np.random.Generator | None = None) -> None:
+        dice = dice or np.random.default_rng(0)
+        self.fill = Filling(x, train, groups or gauges, np.nan_to_num(np.nanmedian(x[train], axis=0)))
+        self.line = make_pipeline(StandardScaler(), Ridge(300)).fit(self.fill(x[train]), change[train], ridge__sample_weight=weight[train])
+        # Gauges die in the worst floods: one hour in three is seen again with some of them switched off.
+        again = np.flatnonzero(train)[dice.random(train.sum()) < 0.35]
+        off = x[again].copy()
+        for mine in gauges:
+            off[np.ix_(dice.random(len(off)) < 0.5, mine)] = np.nan
+        seen, rise, heavy = np.vstack([x[train], off]), np.append(change[train], change[again]), np.append(weight[train], weight[again])
+        options = {"max_iter": 150, "learning_rate": 0.07, "min_samples_leaf": 30, "l2_regularization": 5, "random_state": 0}
+        self.trees = HistGradientBoostingRegressor(**options).fit(seen, rise, sample_weight=heavy)
+        self.high = HistGradientBoostingRegressor(loss="quantile", quantile=0.9, **options).fit(seen, rise, sample_weight=heavy)
+
+    def __call__(self, x: np.ndarray, base: np.ndarray) -> np.ndarray:
+        """The middle and the high side of the level."""
+        straight = self.line.predict(self.fill(x))
+        middle = base + (straight + self.trees.predict(x)) / 2
+        return np.stack([middle, np.maximum(middle, base + np.maximum(straight, self.high.predict(x)))])
+
+
+def learn(x: np.ndarray, base: np.ndarray, truth: np.ndarray, year: np.ndarray, test_year: int, flood: int, gauges: list[list[int]]) -> Model:
+    """Learns the rise from `base` in the years before the test."""
+    change = truth - base
+    # Quiet hours teach nothing about floods: keep the busiest half and every rise.
+    busy = np.nan_to_num(x).max(1)
+    train = ~np.isnan(base) & ~np.isnan(truth) & (year < test_year)
+    train &= (busy > np.quantile(busy[year < test_year], 0.5)) | (change > 50)
+    return Model(x, change, train, 1 + 4 * (truth > flood - 300) + 4 * (np.nan_to_num(change) > 300), gauges)
 
 
 def fit(job: tuple) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Learns the rise from `base` in the years before the test. Returns the hours tested, the middle and the high side."""
+    """Returns the hours tested, the middle and the high side."""
     x, base, truth, year, test_year, flood, gauges, dead = job
-    known, change = ~np.isnan(base), truth - base
-    # Quiet hours teach nothing about floods: keep the busiest half and every rise.
-    busy = np.nan_to_num(x).max(1)
-    train = known & ~np.isnan(truth) & (year < test_year)
-    train &= (busy > np.quantile(busy[year < test_year], 0.5)) | (change > 50)
-    test = known & (year == test_year)
+    test = ~np.isnan(base) & (year == test_year)
+    model = learn(x, base, truth, year, test_year, flood, gauges)
+    asked = x[test].copy()
     if dead:  # exam with a broken gauge: it is there to learn from and silent in the test
-        x = x.copy()
-        x[np.ix_(test, dead)] = np.nan
-    weight = 1 + 4 * (truth > flood - 300) + 4 * (np.nan_to_num(change) > 300)
-    full = complete(x, train, gauges, np.nan_to_num(np.nanmedian(x[train], axis=0)))
-    line = make_pipeline(StandardScaler(), Ridge(300)).fit(full[train], change[train], ridge__sample_weight=weight[train])
-    # Gauges die in the worst floods: one hour in three is seen again with some of them switched off.
-    dice = np.random.default_rng(0)
-    again = np.flatnonzero(train)[dice.random(train.sum()) < 0.35]
-    off = x[again].copy()
-    for mine in gauges:
-        off[np.ix_(dice.random(len(off)) < 0.5, mine)] = np.nan
-    seen, rise, heavy = np.vstack([x[train], off]), np.append(change[train], change[again]), np.append(weight[train], weight[again])
-    options = {"max_iter": 150, "learning_rate": 0.07, "min_samples_leaf": 30, "l2_regularization": 5, "random_state": 0}
-    trees = HistGradientBoostingRegressor(**options).fit(seen, rise, sample_weight=heavy)
-    high = HistGradientBoostingRegressor(loss="quantile", quantile=0.9, **options).fit(seen, rise, sample_weight=heavy)
-    # The line goes on beyond the record; the trees correct what it leaves.
-    straight = line.predict(full[test])
-    middle = base[test] + (straight + trees.predict(x[test])) / 2
-    return test, middle, np.maximum(middle, base[test] + np.maximum(straight, high.predict(x[test])))
+        asked[:, dead] = np.nan
+    return test, *model(asked, base[test])
 
 
 class Town:
     """Everything known about one town, hour by hour."""
 
-    def __init__(self, code: str) -> None:
+    def __init__(self, code: str, river: dict | None = None, before: dict | None = None) -> None:
         self.code, self.line = code, LEVELS[code][2]
         data, groups = table(code)
         self.data, water = basin(data, code)
@@ -89,8 +118,8 @@ class Town:
         self.gauges = [[i for i, name in enumerate(self.columns) if gauge in name] for gauge in TOWNS[code][1]]
         self.now, self.level = self.x[:, 0], self.data["truth"].to_numpy().astype(float)
         self.year = self.data["at"].dt.year().to_numpy()
-        self.before = np.load(f"data/physical-{code}.npz")
-        self.river = np.load(f"data/river-{code}.npz")
+        self.before = np.load(f"data/physical-{code}.npz") if before is None else before
+        self.river = np.load(f"data/river-{code}.npz") if river is None else river
         self.years = [y for y in YEARS if f"past|{y}|now" in self.river]
         with np.load("data/network.npz") as saved:
             coming = saved["coming"][:, list(saved["codes"]).index(code)].astype(float)

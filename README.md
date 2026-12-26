@@ -35,13 +35,17 @@ In an ordinary hour the two are nearly equal (13 and 11 cm in the middle of the 
 
 ![First warning of each flood](reports/figures/02-first-warning.png)
 
+### When the gauge fails
+
+Gauges stop in the worst floods, and then a forecast that depends on them stops too. A second model takes over when a town's own gauge goes silent. Counting also the floods that only the official bulletins recorded, 75 in all, the project warned 63 of them without it and 71 with it, for almost the same number of false alarms (0.34 per town per year).
+
 All the numbers are in [reports/metrics](reports/metrics) and the other charts in [reports/figures](reports/figures).
 
 ## Limits
 
 - The forecasts have not run live yet. That is the only proof that counts, and it is the next step.
 - In May 2024 the forecast for Muçum went up to 8 metres too high after the peak.
-- A gauge that stops leaves a town without a reliable reading. That must never be shown as safe.
+- With the town's gauge silent the error 6 hours ahead doubles. It has to be shown as an estimate, and never as safe.
 
 ## Sources
 
