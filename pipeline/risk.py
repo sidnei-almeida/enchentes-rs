@@ -114,11 +114,13 @@ def under(lon: np.ndarray, lat: np.ndarray, shapes: list) -> np.ndarray:
     return wet
 
 
-def over(name: str) -> tuple[np.ndarray, int]:
-    """Height of each address over the water of May 2024, and how many homes that water reached."""
+def over(name: str, places: tuple[np.ndarray, np.ndarray] | None = None) -> tuple[np.ndarray, int]:
+    """Height of each address over the water of May 2024, and how many homes that water reached. Or the height of other places."""
     _, town, box, _, _, _, survey = TOWNS[name]
     table = addresses(town)
     lon, lat, home = table["lon"].to_numpy(), table["lat"].to_numpy(), (table["kind"] == "home").to_numpy()
+    if places:
+        lon, lat, home = *places, np.zeros(len(places[0]), bool)
     grid, frame = ground(box)
     height = at(grid, frame, lon, lat)
     if survey:
@@ -161,6 +163,14 @@ def reckoned(name: str):
         return rise <= low + (highs[side] - low) * (moved - flood) / (peak - flood)
 
     return wet
+
+
+def level_at(name: str, lon: np.ndarray, lat: np.ndarray) -> np.ndarray:
+    """From the terrain: the level of the gauge, in cm, at which the water gets to each place."""
+    _, town, _, flood, peak, _, _ = TOWNS[name]
+    rise, reached = over(name)
+    order = np.sort(rise[(addresses(town)["kind"] == "home").to_numpy()])
+    return flood + (over(name, (lon, lat))[0] - order[FIRST - 1]) / (order[reached - 1] - order[FIRST - 1]) * (peak - flood)
 
 
 def misses(name: str) -> dict[int, float]:
