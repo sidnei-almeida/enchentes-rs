@@ -25,25 +25,43 @@ from pipeline.state import BANDS, PLACES
 DAYS = 24  # of each gauge: a broken one is found by its last three weeks
 SHOWN = 6  # days kept for the screen
 PATIENCE = 270  # seconds with ANA
+JUST = 900  # seconds: what pipeline/live.py asked in this same run is not asked again
 TOLD = "https://previous-runs-api.open-meteo.com/v1/forecast?hourly=precipitation_previous_day1,precipitation_previous_day2&models=jma_seamless&past_days=3&forecast_days=4&timezone=America/Sao_Paulo"
 
 
-def readings(base: Path, folder: Path) -> pl.DataFrame:
-    """Checked hours of the last weeks. What was already asked is kept, so each run only asks for what is missing."""
+def quiet(log: Path, now: datetime) -> bool:
+    """One run in two leaves alone the gauges that no forecast hears, if no place had a warning: the free machine has a number of minutes."""
+    files = sorted(log.glob("state-*.csv"))
+    if not files or not now.hour // 3 % 2:
+        return False
+    last = pl.read_csv(files[-1], try_parse_dates=True).filter(pl.col("made") == pl.col("made").max())
+    return now - last["made"][0] < timedelta(hours=7) and (last["level"] == "none").all()
+
+
+def readings(base: Path, folder: Path, calm: bool) -> pl.DataFrame:
+    """Checked hours of the last weeks. What was already asked is kept, here or by pipeline/live.py, so each run only asks for what is missing."""
     folder.mkdir(parents=True, exist_ok=True)
     today, enough = date.today(), time.time() + PATIENCE
+    keep = datetime.combine(today, datetime.min.time()) - timedelta(days=DAYS)
 
-    def one(row: tuple[str, float, bool]) -> pl.DataFrame | str:
-        code, usual, dam = row
+    def one(row: tuple[str, float, bool, int]) -> pl.DataFrame | str:
+        code, usual, dam, turn = row
         path = folder / f"{code}.parquet"
         old = pl.read_parquet(path) if path.exists() else None
         first = today - timedelta(days=DAYS) if old is None or not old.height else max(old["at"].max().date() - timedelta(days=1), today - timedelta(days=DAYS))
-        why = "late"
-        if time.time() < enough:
+        why, asked = "late", folder.parent / f"raw/{code}.parquet"
+        fresh = asked.exists() and time.time() - asked.stat().st_mtime < JUST
+        new = pl.read_parquet(asked, columns=["at", "level", "rain"]) if fresh else None
+        if new is not None and old is not None and new.height and new["at"].min() <= old["at"].max():
+            old, why = newest(old, new, ["at"]).filter(pl.col("at") >= keep), ""
+            old.write_parquet(path)
+        elif calm and turn == 2:
+            why = ""
+        elif time.time() < enough:
             try:
                 new = fetch(code, first, today + timedelta(days=1), tries=3, wait=30).select("at", "level", "rain")
                 old = new if old is None else newest(old, new, ["at"])
-                old = old.filter(pl.col("at") >= datetime.combine(today, datetime.min.time()) - timedelta(days=DAYS))
+                old = old.filter(pl.col("at") >= keep)
                 old.write_parquet(path)
                 why = ""
             except Exception as error:  # noqa: BLE001 - one gauge that fails does not silence the others
@@ -55,10 +73,10 @@ def readings(base: Path, folder: Path) -> pl.DataFrame:
     # The places first, then the gauges their forecasts hear, then the rest of the map.
     table = pl.read_parquet(base / "state/gauges.parquet").sort("turn")
     with ThreadPoolExecutor(3) as pool:
-        got = list(pool.map(one, table.select("code", "usual", "gated").rows()))
+        got = list(pool.map(one, table.select("code", "usual", "gated", "turn").rows()))
     parts = [g for g in got if not isinstance(g, str)]
     bad = [g for g in got if isinstance(g, str)] + [g["late"][0] for g in parts if g["late"][0]]
-    print(f"{len(got) - len(bad)} of {len(got)} gauges answered", *(["; for example:", bad[0]] if bad else []), flush=True)
+    print(f"{len(got) - len(bad)} of {len(got)} gauges up to date", *(["; for example:", bad[0]] if bad else []), flush=True)
     if not parts:
         raise SystemExit("no gauge at all")
     return pl.concat(parts).drop("late")
@@ -118,7 +136,7 @@ def warning(line: float, now: float, said: dict[int, tuple[float, float]]) -> st
 def main() -> None:
     base, state, log = (Path(a).resolve() for a in sys.argv[1:4])
     local = datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=3)
-    hourly = readings(base, state / "all")
+    hourly = readings(base, state / "all", quiet(log, local))
     hourly.filter(pl.col("at") > local - timedelta(days=SHOWN)).drop_nulls("truth").write_parquet(state / "now.parquet")
     hour = np.datetime64(local.replace(minute=0, second=0, microsecond=0), "h")
     first = hour - np.timedelta64(24 * 36, "h")

@@ -45,7 +45,8 @@ export function silence(p: Place, now: number): string {
 
 /** How rare a level is for a gauge with no official flood level: 0 common, 1 higher than 90% of its readings, 2 higher than 99%. */
 export const rareOf = (g: Gauge) => (!g.last || !g.marks ? 0 : g.last[1] >= g.marks[2] ? 2 : g.last[1] >= g.marks[1] ? 1 : 0);
-export const isSpeaking = (g: Gauge, now: number) => g.last !== null && now - g.last[0] < 6 * HOUR;
+/** Some of these are asked every six hours when no river is high, so their silence takes longer to notice. */
+export const isSpeaking = (g: Gauge, now: number) => g.last !== null && now - g.last[0] < 9 * HOUR;
 
 /** What a place is in now. A silent gauge or a late forecast is never shown as calm. */
 export function gradeOf(p: Place, now: number): Grade {
