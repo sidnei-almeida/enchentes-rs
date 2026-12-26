@@ -35,6 +35,7 @@ from pipeline.watershed import LATE
 DAMS = "https://ons-aws-prod-opendata.s3.amazonaws.com/dataset/dados_hidrologicos_ho/DADOS_HIDROLOGICOS_HO_{0:%Y_%m}.parquet"
 WINDOW = timedelta(days=24)  # of every gauge of the state before the first new hour: a broken one is found by its last three weeks
 KEYS = ["lat", "lon", "at"]
+PATIENCE = 240  # seconds with ANA, which on a bad day takes ten for each gauge; the machine is free for a number of minutes a month
 SLACK = 150  # cm added for the high side when only the satellite is left: the exam of research/dark.py
 
 
@@ -74,7 +75,7 @@ def gauges(base: Path, state: Path, now: datetime) -> str:
         whole.filter(pl.col("at") > until - timedelta(days=4)).write_parquet(path)
         return whole.height - (0 if old is None else old.height)
 
-    enough = time.time() + 600
+    enough = time.time() + PATIENCE
 
     def tried(job: tuple[str, datetime]) -> int | None:
         try:
@@ -87,7 +88,9 @@ def gauges(base: Path, state: Path, now: datetime) -> str:
         for which, start in ((pl.col("used"), until), (pl.col("close") & ~pl.col("used"), until), (~pl.col("close") & ~pl.col("used"), max(until, now - timedelta(days=1)))):
             if got and (all(n is None for n in got) or (start != until and not stormy(base, state, now))):
                 break  # nobody answers, or it is calm: do not knock on the other doors
-            got += list(pool.map(tried, [(code, start) for code in known.filter(which)["code"]]))
+            # The ones that waited longest go first, so that a slow day does not always leave out the same.
+            codes = sorted(known.filter(which)["code"], key=lambda code: path.stat().st_mtime if (path := folder / f"{code}.parquet").exists() else 0)
+            got += list(pool.map(tried, [(code, start) for code in codes]))
     return f"{sum(n is not None for n in got)} of {len(got)} gauges, {sum(n or 0 for n in got)} new"
 
 
