@@ -14,6 +14,7 @@ from sklearn.linear_model import Ridge
 from sklearn.preprocessing import StandardScaler
 
 from pipeline.towns import LEVELS
+from research.counting import floods, leads, wrong
 
 TAQUARI_RAIN = ["86160000", "86472000", "86500000", "86510000", "86560000", "86720000", "86780000"]
 CAI_RAIN = ["87150000", "87160000", "87163000", "87165001", "87168000", "87170000", "87230000"]
@@ -131,12 +132,6 @@ def predict(data: pl.DataFrame, columns: list[str], hours: int, flood: float, si
     return middle, high
 
 
-def starts(flags: np.ndarray, gap: int) -> list[int]:
-    """First hour of each run of true hours, joining runs closer than the gap."""
-    hits = np.flatnonzero(flags)
-    return [int(h) for i, h in enumerate(hits) if i == 0 or h - hits[i - 1] > gap]
-
-
 def score(data: pl.DataFrame, forecasts: list[tuple[np.ndarray, np.ndarray]], flood: float, since: int) -> str:
     truth = data["truth"].to_numpy().astype(float)
     year = data["at"].dt.year().to_numpy()
@@ -149,15 +144,13 @@ def score(data: pl.DataFrame, forecasts: list[tuple[np.ndarray, np.ndarray]], fl
     parts = []
     for side in (0, 1):
         alarm = late & np.logical_or.reduce([np.nan_to_num(f[side], nan=-1e9) >= flood for f in forecasts])
-        floods = starts(late & (np.nan_to_num(truth, nan=-1e9) >= flood), 72)
-        leads = []
-        for hour in floods:
-            before = [h for h in range(max(0, hour - 24), hour) if alarm[h]]
-            leads.append(hour - before[0] if before else 0)
-        false = [h for h in starts(alarm, 24) if not np.nanmax(np.append(truth[h:h + 36], -1e9)) >= flood]
-        close = sum(np.nanmax(np.append(truth[h:h + 36], -1e9)) >= flood - 100 for h in false)
-        good = [n for n in leads if n >= 3]
-        parts.append(f"{len(good):2}/{len(floods):<2} lead {np.median(leads) if leads else 0:4.1f} h, false {len(false):2} ({close} close)")
+        level = np.where(late, truth, np.nan)
+        hits, silent = floods(level, flood)
+        hours = leads(alarm, hits)
+        false, close, unknown = wrong(level, alarm, flood, 100)
+        good = [n for n in hours if n >= 3]
+        parts.append(f"{len(good):2}/{len(hits):<2} lead {np.median(hours) if hours else 0:4.1f} h, false {false:2} ({close} close{f', {unknown} unknown' if unknown else ''})"
+                     + (f", {silent} with the gauge silent" if silent and not side else ""))
     return f"{errors[0]} | {errors[1]} | {parts[0]} | {parts[1]}"
 
 

@@ -5,7 +5,8 @@ import numpy as np
 import polars as pl
 
 from pipeline.towns import LEVELS
-from research.trial import HOURS, TOWNS, YEARS, predict, score, starts, table
+from research.counting import starts
+from research.trial import HOURS, TOWNS, YEARS, predict, score, table
 
 
 def main() -> None:

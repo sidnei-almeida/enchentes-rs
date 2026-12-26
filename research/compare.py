@@ -12,7 +12,7 @@ from pipeline.towns import LEVELS
 from research.trial import HOURS, YEARS, score
 
 USED = ("86510000", "86720000", "86879300", "87170000", "87270000")
-KINDS = ("lstm", "transformer", "lstm-physical", "lstm-steep", "lstm-physical-steep", "best1", "best2")
+KINDS = ("before", "best1", "best2")  # the kinds of research/network.py can be added here
 
 
 def network(kind: str, mode: str, code: str, year: np.ndarray, end: str = "") -> list[tuple[np.ndarray, np.ndarray]] | None:

@@ -93,19 +93,19 @@ def build(points: dict[str, tuple[float, float]], out: Path) -> None:
     files = sorted(Path("data/satellite").glob("????-??.npz"))
     first = np.load(files[0])
     share = weights(first["lat"], first["lon"], points)
+    # One column for each band of each point, so that a month is a single product.
+    columns = np.column_stack([w for bands in share.values() for w in bands.values()]).astype(np.float32)
+    least, names = 0.5 * np.maximum(columns.sum(0), 1e-9), list(next(iter(share.values())))
     rows = []
     for path in files:
         month = np.load(path)
         rain = month["rain"].astype(np.float32) / 10
         rain[month["rain"] == MISSING] = np.nan
-        known = ~np.isnan(rain)
+        total = (~np.isnan(rain)).astype(np.float32) @ columns
+        mean = np.where(total > least, np.nan_to_num(rain) @ columns / np.maximum(total, 1e-9), np.nan)
         at = month["hours"].astype("datetime64[us]") - np.timedelta64(3, "h")
-        for code, bands in share.items():
-            columns = {}
-            for name, w in bands.items():
-                total = known @ w
-                columns[name] = np.where(total > 0.5 * max(w.sum(), 1e-9), np.nan_to_num(rain) @ w / np.maximum(total, 1e-9), np.nan)
-            rows.append(pl.DataFrame({"code": [code] * len(at), "at": at, **columns}))
+        for i, code in enumerate(share):
+            rows.append(pl.DataFrame({"code": [code] * len(at), "at": at, **{n: mean[:, i * len(names) + j].astype(float) for j, n in enumerate(names)}}))
     table = pl.concat(rows).fill_nan(None).sort("code", "at")
     table.write_parquet(out)
     print(f"{table.height} rows, {len(files)} months", file=sys.stderr)
