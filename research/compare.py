@@ -6,12 +6,13 @@ from datetime import datetime
 from pathlib import Path
 
 import numpy as np
+import polars as pl
 
 from pipeline.towns import LEVELS
-from research.trial import HOURS, TOWNS, YEARS, score, table
+from research.trial import HOURS, YEARS, score
 
-PLACES = ("86510000", "86720000", "86879300", "87170000", "87270000")
-KINDS = ("lstm", "transformer", "lstm-physical", "transformer-physical")
+USED = ("86510000", "86720000", "86879300", "87170000", "87270000")
+KINDS = ("lstm", "transformer", "lstm-physical", "lstm-steep", "lstm-physical-steep", "best1", "best2")
 
 
 def network(kind: str, mode: str, code: str, year: np.ndarray, end: str = "") -> list[tuple[np.ndarray, np.ndarray]] | None:
@@ -32,8 +33,12 @@ def mean(*models: list[tuple[np.ndarray, np.ndarray]]) -> list[tuple[np.ndarray,
 
 
 def main() -> None:
-    for code in PLACES:
-        data, _ = table(code)
+    with np.load("data/network.npz") as d:
+        codes, hours = [str(c) for c in d["codes"]], d["at"].astype("datetime64[us]")
+        levels = d["truth"] * d["size"] + d["middle"]
+    names = dict(pl.read_parquet("data/stations.parquet").select("code", "name").iter_rows())
+    for code in [*USED, *[c for c in LEVELS if c not in USED and c in codes]]:
+        data = pl.DataFrame({"at": hours, "truth": levels[:, codes.index(code)].astype(float)}).with_columns(pl.col("truth").fill_nan(None))
         year, flood = data["at"].dt.year().to_numpy(), LEVELS[code][2]
         level = data["truth"].to_numpy().astype(float)
         at = data["at"].to_list().index(datetime(2023, 9, 4))
@@ -47,18 +52,18 @@ def main() -> None:
             for kind in KINDS:
                 if (found := network(kind, mode, code, year)) is not None:
                     models[kind] = found
-                if np.isfinite((found or [(np.array([np.nan]),)])[0][0]).any() and kind.endswith("-physical"):
+                if np.isfinite((found or [(np.array([np.nan]),)])[0][0]).any() and ("-" in kind):
                     models[f"{kind} tuned"] = network(kind, mode, code, year, "|tuned")
-            for name in ("lstm", "lstm-physical tuned"):
+            for name in ("lstm", "lstm-physical", "lstm-physical-steep", "lstm-physical-steep tuned"):
                 if name in models and "+ forecast" in models:
                     models[f"forecast + {name}"] = mean(models["+ forecast"], models[name])
-            print(f"== {TOWNS[code][0]}, learning from {mode}")
+            print(f"== {names[code]}{'' if code in USED else ' (never looked at)'}, learning from {mode}")
             for name, pairs in models.items():
                 if not np.isfinite(pairs[0][0]).any():
                     continue
                 if mode == "past":
                     print(f"{name:30} {score(data, pairs, flood, YEARS[0])}")
-                if code in PLACES[:2]:
+                if code in USED[:2]:
                     told = []
                     for start, h in ((4, 12), (6, 12), (8, 12), (8, 6), (10, 6), (12, 6)):
                         middle, high = (pairs[HOURS.index(h)][side][at + start] / 100 for side in (0, 1))
