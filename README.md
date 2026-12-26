@@ -1,12 +1,14 @@
 # Enchentes RS
 
-River level forecasts and flood warnings for the Taquari and Caí valleys, in Rio Grande do Sul, Brazil, from open data.
+River level forecasts and flood warnings for Rio Grande do Sul, Brazil, from open data: 33 places with a known flood level on nine river systems, and the live level of about 200 more gauges.
 
 This is an independent study. It does not replace the alerts of Defesa Civil. It is an aid for whoever watches the river: a warning says where to look, and a person checks the readings before acting.
 
 ![Six floods as they were forecast twelve hours before](reports/figures/04-six-floods.png)
 
 ## Results
+
+### The Taquari and Caí valleys
 
 Muçum, Encantado, Estrela, São Sebastião do Caí and Montenegro, 2021 to 2026. Every year is forecast only with what was learned from the years before it.
 
@@ -29,6 +31,19 @@ A small town high up the Caí, where the water comes fast. Its own model joined 
 | Alarm | 12 of 12 | 7 hours | 1.5 |
 
 It warns falsely more often than the other towns: a warning here is a call to look at the river, not a certainty. With its gauge silent for a day it still warns the 12.
+
+### The other rivers
+
+Since 26 December 2026 the Uruguai, Ibicuí, Quaraí, Jacuí, Sinos, Gravataí and Guaíba are in too, with the lower Taquari and Caí: 26 places, forecast up to 48 hours ahead. Each year from 2022 to 2026 was forecast only with the years before it.
+
+| Level of warning | Floods warned 3 hours or more before | Median warning | False warnings per place per year |
+|---|---|---|---|
+| Attention | 199 of 200 | 48 hours | 3.7 |
+| Alarm | 186 of 200 | 34 hours | 1.2 |
+
+The average hides weak places. In Iraí the alarm caught 10 of 18 floods, in Dona Francisca 10 of 13 and in Porto Alegre 2 of 4; there the attention level is the one to follow. Six places had only one or two floods in these years, which proves little. With the water high, the river stayed below the announced maximum about 8 times in 10: it is not a worst case. Place by place: [state-places.csv](reports/metrics/state-places.csv).
+
+Flood levels are the ones published by the Brazilian Geological Survey. For Dona Francisca and Campo Bom no official document was found and the level is the one the press reports; the dashboard says so.
 
 ### Beside the official forecast
 
@@ -55,7 +70,8 @@ All the numbers are in [reports/metrics](reports/metrics) and the other charts i
 
 ## Limits
 
-- The forecasts run live only since 26 December 2026, and no flood has come yet. That is the only proof that counts.
+- The forecasts run live only since 26 December 2026. That is the only proof that counts. The first floods came the same day, in the west of the state, and will be scored when they are over.
+- Only the Taquari and Caí valleys have a study of what each level reaches. For the other places the project says how high the river may get, not which homes.
 - In May 2024 the forecast for Muçum went up to 8 metres too high after the peak.
 - If every gauge goes silent at once, only the satellite is left, and the alarm finds 30 of 75 floods.
 - With the town's gauge silent the error 6 hours ahead doubles. It has to be shown as an estimate, and never as safe.
