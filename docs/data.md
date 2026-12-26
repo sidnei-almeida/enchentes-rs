@@ -93,6 +93,43 @@ the rain did. What the forecast made at 08:00 said about 20:00:
 - **A new gauge cannot warn yet.** Estrela has readings since late 2020. Learning only from the past, its four floods of
   2022 are missed for lack of history; learning from the other years, all 16 since 2022 are caught.
 
+## Which model
+
+Rule chosen for the alarms: a false warning is better than a missed flood. All of these learned only from earlier
+years, 2021 to 2026 (Estrela from 2022). "Caught" is at least 3 hours before, by the middle of the forecast.
+
+| Town | Usual model + physical + rain forecast | LSTM | Transformer | LSTM + physical |
+|:--|:--:|:--:|:--:|:--:|
+| Muçum | 6 of 6, 8 h, 1 false | 6, 4.5 h, 0 | 4, 4 h, 0 | 6, 7 h, 1 |
+| Encantado | 11 of 11, 9 h, 3 false | 11, 8 h, 3 | 10, 8 h, 3 | 11, 10 h, 3 |
+| Estrela | 12 of 16, 8 h, 0 false | 14, 8.5 h, 2 | 13, 8 h, 1 | 14, 10 h, 2 |
+| São Sebastião do Caí | not run | 17 of 18, 8.5 h, 3 | 16, 8 h, 3 | 17, 10 h, 2 |
+| Montenegro | not run | 15 of 17, 13 h, 0 | 15, 13 h, 1 | 17, 17 h, 4 |
+
+- The networks learn from 69 rivers at once (`research/network.py`). Giving them the physical model
+  (`research/network_physical.py`, fitted on 2018 to 2020 only) lowered the error 12 hours ahead in all five towns.
+- Training a little more on each town alone helped Montenegro (error from 56 to 36 cm) and made Muçum worse: it then
+  missed one flood of six. Six floods are too few to learn from alone.
+
+## Is it overfitting?
+
+`research/unseen.py` repeats one recipe on the five towns used all along and on seven that no choice looked at (six
+could be judged). Error 12 hours ahead while the river rises, as a share of the way to the flood level.
+
+| Step | Five towns used | Towns never looked at |
+|:--|:--:|:--:|
+| River only | 17.5% | 16.7% |
+| + live rain | 14.3% | 14.4%, better in 32 of 44 floods |
+| + physical | 13.6% | 14.2%, better in 19 of 44: **not confirmed** |
+| + rain forecast | 13.4% | 12.1%, better in 29 of 44 |
+
+- **Part of it is memorised.** On the years it learned from the error is 5.9%, less than half of the 13.4% on the year
+  ahead. The number to believe is always the year ahead.
+- Live rain and rain forecast are real gains. With forecasts truly made one day before (2024 to 2026) the gain stays,
+  a little smaller. Most of it comes from one town, Nova Palmira.
+- The physical model does not help this kind of model in new towns. It did help the networks, but only on towns already
+  used, so that still needs the same check.
+
 **To fix:** the high side of the forecast sometimes falls below the middle; peaks lost by the gauges are not in the
 score; the same years were used to compare the sources, so real results may be a little worse.
 
