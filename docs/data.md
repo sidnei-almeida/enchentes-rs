@@ -95,23 +95,55 @@ the rain did. What the forecast made at 08:00 said about 20:00:
 
 ## Which model
 
-Rule chosen for the alarms: a false warning is better than a missed flood. All of these learned only from earlier
-years, 2021 to 2026 (Estrela from 2022). "Caught" is at least 3 hours before, by the middle of the forecast.
+**Everything before 2026-12-26 is optimistic.** A review found leaks and bad gauges, the data was rebuilt and the
+models of before were deleted. The tables above this line were made with the old data and were not run again; this
+section and the memory test below are new. Each year is forecast from the years before it only.
 
-| Town | Usual model + physical + rain forecast | LSTM | Transformer | LSTM + physical |
-|:--|:--:|:--:|:--:|:--:|
-| Muçum | 6 of 6, 8 h, 1 false | 6, 4.5 h, 0 | 4, 4 h, 0 | 6, 7 h, 1 |
-| Encantado | 11 of 11, 9 h, 3 false | 11, 8 h, 3 | 10, 8 h, 3 | 11, 10 h, 3 |
-| Estrela | 12 of 16, 8 h, 0 false | 14, 8.5 h, 2 | 13, 8 h, 1 | 14, 10 h, 2 |
-| São Sebastião do Caí | not run | 17 of 18, 8.5 h, 3 | 16, 8 h, 3 | 17, 10 h, 2 |
-| Montenegro | not run | 15 of 17, 13 h, 0 | 15, 13 h, 1 | 17, 17 h, 4 |
+The five towns, 2021 to 2026 (Estrela from 2022). The alarm sounds when the middle of the forecast reaches the
+official flood level; "caught" is at least 3 hours before; the hours are the median warning.
 
-- The networks learn from 69 rivers at once (`research/network.py`). Giving them the physical model
-  (`research/network_physical.py`, fitted on 2018 to 2020 only) lowered the error 12 hours ahead in all five towns.
-- Training a little more on each town alone helped Montenegro (error from 56 to 36 cm) and made Muçum worse: it then
-  missed one flood of six. Six floods are too few to learn from alone.
+| Town | Trees + physical | Trees + physical + rain forecast | Three networks together |
+|:--|:--:|:--:|:--:|
+| Muçum | 6 of 6, 9 h, 2 false | 6, 9.5 h, 1 | 5, 7 h, 0 |
+| Encantado | 10 of 10, 8.5 h, 1 false | 10, 8 h, 1 | 10, 7 h, 1 |
+| Estrela | 12 of 16, 8 h, 0 false | 12, 8 h, 0 | 12, 5.5 h, 0 |
+| São Sebastião do Caí | 17 of 17, 11 h, 6 false | 17, 11 h, 6 | 17, 10 h, 3 |
+| Montenegro | 17 of 17, 12 h, 0 false | 17, 11 h, 0 | 17, 11 h, 0 |
+
+- **Trees + physical is the model of the towns:** 62 of 66 floods and 9 false alarms in 29 town-years, one every three
+  years per town, and 8 of the 9 came within 1 m of the flood level. The high side (the level "attention") also catches
+  62, about an hour earlier, with 20 false.
+- The four floods missed are Estrela's of 2022, its first year of test. Since 2023 it caught 12 of 12.
+- **The size of the peak is still underestimated.** At 08:00 of 2023-09-04 it said 14.4 to 16.3 m in Muçum for 20:00,
+  and 21.8 m came. The alarm would have sounded at 10:00, 7 hours before the flood level; on 2024-05-01, 6 hours before,
+  with "attention" 23 hours before.
+- `research/town_leaks.py` built these inputs again as of three dates: no difference. It found one leak in the
+  specialist (rivers measured with later years), fixed; the specialist is not better and is not used.
+
+For the other rivers, 21 recipes of network were compared at the same number of false alarms (`research/search.py`,
+then `research/judge.py`). Floods caught at 0.5 false alarm per river per year:
+
+| Model | Same rivers, years the choice did not see (177) | Of these, 2025 and 2026 (134) | Towns never looked at (81) |
+|:--|:--:|:--:|:--:|
+| River already high (no model) | 37 | 26 | 25 |
+| Recipe of before | 90 | 68 | 61 |
+| Best recipe of the search (convolutions) | 94 | 70 | 66 |
+| Three networks together | **110** | **87** | **67** |
+
+- **The search helped less than it seemed.** In quick training the best recipe caught about three times the floods
+  of the one of before; with full training, in years it had not seen, the two are nearly the same.
+- **Averaging the three is the real gain:** better than the recipe of before in 97% of random redraws of rivers and years.
+  The three were put together after seeing this exam, so a new year still has to confirm it.
+- Setting the alarm line with past years only, a promise of 0.5 false alarm becomes 0.88. The line needs slack.
+- Weak places: Nova Palmira (5 of 12 floods) and Barra do Fão (0 of 1).
 
 ## Is it overfitting?
+
+The networks memorise a lot. Error 12 hours ahead on rises, as a share of the size of the river, on the same hours of
+2021 to 2025: 27% (recipe of before) and 31% (best of the search) when the network had not seen the year, 12% and 4%
+after learning it. No score here uses years it learned from, but the gap says there is room for more data or less memory.
+
+The rest of this section is from the old data.
 
 `research/unseen.py` repeats one recipe on the five towns used all along and on seven that no choice looked at (six
 could be judged). Error 12 hours ahead while the river rises, as a share of the way to the flood level.
