@@ -2,7 +2,7 @@
 
 One file per level in data/risco/manchas/<gauge>-<town>/<cm>.json with its rings, lon and lat; the level is of that gauge.
 São Sebastião do Caí and Montenegro are SGB's own models; Lajeado is by IPH-UFRGS (Parma, 2025).
-Run: python -m pipeline.outlines
+What is already there is not asked again. Run: python -m pipeline.outlines
 """
 import json
 import re
@@ -29,7 +29,7 @@ def ask(path: str, **options: str) -> dict:
                 raise
             time.sleep(wait)
     if "error" in answer or answer.get("exceededTransferLimit"):
-        raise RuntimeError(f"{path}: {answer.get('error', 'cut short')}")
+        raise OSError(f"{path}: {answer.get('error', 'cut short')}")
     return answer
 
 
@@ -51,7 +51,7 @@ def main() -> None:
             for i in (layers[part]["subLayerIds"] or []) if layers[part]["name"] == "MODELAGEM" else []:
                 if m := re.fullmatch(r"cota[ _](\d+) ?cm", layers[i]["name"], re.IGNORECASE):
                     jobs.append((i, folder / f"{int(m[1])}.json"))
-    with ThreadPoolExecutor(2) as pool:
+    with ThreadPoolExecutor(1) as pool:
         for said in pool.map(keep, *zip(*jobs, strict=True)):
             print(said, flush=True)
 
