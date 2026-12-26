@@ -102,23 +102,46 @@ section and the memory test below are new. Each year is forecast from the years 
 The five towns, 2021 to 2026 (Estrela from 2022). The alarm sounds when the middle of the forecast reaches the
 official flood level; "caught" is at least 3 hours before; the hours are the median warning.
 
-| Town | Trees + physical | Trees + physical + rain forecast | Three networks together |
+| Town | First physical model | **New model** | Three networks |
 |:--|:--:|:--:|:--:|
-| Muçum | 6 of 6, 9 h, 2 false | 6, 9.5 h, 1 | 5, 7 h, 0 |
-| Encantado | 10 of 10, 8.5 h, 1 false | 10, 8 h, 1 | 10, 7 h, 1 |
-| Estrela | 12 of 16, 8 h, 0 false | 12, 8 h, 0 | 12, 5.5 h, 0 |
-| São Sebastião do Caí | 17 of 17, 11 h, 6 false | 17, 11 h, 6 | 17, 10 h, 3 |
-| Montenegro | 17 of 17, 12 h, 0 false | 17, 11 h, 0 | 17, 11 h, 0 |
+| Muçum | 6 of 6, 9 h, 2 false | **6, 10 h, 2** | 5, 7 h, 0 |
+| Encantado | 10 of 10, 8.5 h, 1 false | **10, 10.5 h, 1** | 10, 7 h, 1 |
+| Estrela | 12 of 16, 8 h, 0 false | **12, 9 h, 0** | 12, 5.5 h, 0 |
+| São Sebastião do Caí | 17 of 17, 11 h, 6 false | **17, 11 h, 7** | 17, 10 h, 3 |
+| Montenegro | 17 of 17, 12 h, 0 false | **17, 12 h, 0** | 17, 11 h, 0 |
 
-- **Trees + physical is the model of the towns:** 62 of 66 floods and 9 false alarms in 29 town-years, one every three
-  years per town, and 8 of the 9 came within 1 m of the flood level. The high side (the level "attention") also catches
-  62, about an hour earlier, with 20 false.
+- 62 of 66 floods and 10 false alarms in 29 town-years, one every three years per town; 9 of the 10 came within 1 m of
+  the flood level. The high side (the level "attention") catches 63 with 25 false.
 - The four floods missed are Estrela's of 2022, its first year of test. Since 2023 it caught 12 of 12.
-- **The size of the peak is still underestimated.** At 08:00 of 2023-09-04 it said 14.4 to 16.3 m in Muçum for 20:00,
-  and 21.8 m came. The alarm would have sounded at 10:00, 7 hours before the flood level; on 2024-05-01, 6 hours before,
-  with "attention" 23 hours before.
-- `research/town_leaks.py` built these inputs again as of three dates: no difference. It found one leak in the
-  specialist (rivers measured with later years), fixed; the specialist is not better and is not used.
+- Error 12 hours ahead near a flood: 118 cm before, 99 cm now, better in all five towns. Only Muçum was looked at while
+  the model was drawn.
+- `research/town_leaks.py` built the inputs again as of three dates, for the five towns: no difference in any.
+
+### Why the peaks came too low, and what changed
+
+Taken apart flood by flood in Muçum (18 rises above 12 m), the error had three causes.
+
+| Cause | Evidence | What was done |
+|:--|:--|:--|
+| Water travelled at a fixed speed | With the rain that really fell, 12 hours before, the model said 5.5 m on 2026-09-21; 18.7 m came | `pipeline/river.py`: the water runs faster in a bigger flood |
+| The model did not hear the river | On 2022-05-30 the river was at 6.9 m and it thought 4.5 m | The channel is scaled to the reading, by the official flow curve of ANA |
+| The rain to come | At 08:00 of 2023-09-04 the forecast had 21 mm for 12 hours; 76 fell | Scenarios: likely rain, and the rain of one storm in seven |
+
+- **The speed came out as in the textbook.** In Muçum the fits gave a speed that grows with the flow to the power 0.34 to
+  0.50; the formula of Manning says 0.40, and nobody told the model. On the lower Caí the water does not run faster.
+- With the true rain the error of the peak 12 hours before, in Muçum, went from 3.9 to 1.6 m, and the bias from -3.5 m to
+  almost zero. In all floods of the five towns, with the rain that could be known, 6 hours before the flood level it went
+  from 2.5 to 1.3 m, and 12 hours before from 3.3 to 2.3 m.
+- At 08:00 of 2023-09-04, learning only up to 2022, it now says 18.1 to 20.8 m for 20:00 in Muçum (14.4 to 16.3 before;
+  21.8 m came).
+- **Storms are forecast, but in the wrong place.** For 2024-04-30 and 05-01 three weather models, a day before, had 80 to
+  128 mm some 100 km to the southwest and about 4 mm where 140 fell. When more than 50 mm fell in 12 hours, the forecast
+  over the basin had 18 mm on average and the wettest point of the region 52. That point is now an input.
+- Models that trust the forecast were late on 2024-04-30 (Estrela 3 hours instead of 12), so the one that never hears it
+  still votes, and the alarm follows whoever sees more danger.
+- An earlier level is possible: "if the storm forecast nearby fell here" gives 13 to 18 hours in the median flood, with
+  about one false warning per town per year. Not in the model yet.
+- **What is left is the rain.** The test uses forecasts one day old; live there are newer ones.
 
 For the other rivers, 21 recipes of network were compared at the same number of false alarms (`research/search.py`,
 then `research/judge.py`). Floods caught at 0.5 false alarm per river per year:
