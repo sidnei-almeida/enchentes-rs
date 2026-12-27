@@ -1,7 +1,7 @@
 """A flood that nobody recorded by hand: the record has to find it, follow it and close it by itself."""
 from datetime import datetime, timedelta
 
-from pipeline.films import renew
+from pipeline.films import renew, top_of
 
 HOUR, DAY = timedelta(hours=1), datetime(2026, 1, 1)
 LINE = 500
@@ -48,3 +48,9 @@ def test_a_gauge_that_dies_with_the_river_high_keeps_the_film_open() -> None:
     alive = {at: cm for at, cm in readings(RISE, 90).items() if at <= DAY + 71 * HOUR}
     one, facts = renew(LINE, alive | {DAY + 131 * HOUR: 120.0}, DAY, [], None)[1][0]
     assert facts["hours_to_peak"] is None and one["came"][-1] is not None and one["came"].count(None) > 50
+
+
+def test_a_false_peak_goes_away_with_its_reading() -> None:
+    assert top_of(1250, 1400, [900, None, 1400, 1250]) == 1250
+    assert top_of(1250, 2611, [900, None, 1400, 1250]) == 2611  # from the marks on the walls
+    assert top_of(1300, 1250, [900, 1250]) == 1300

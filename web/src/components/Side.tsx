@@ -1,7 +1,7 @@
 "use client";
 
 import { proofOf, SAID } from "@/lib/proof";
-import { ago, count, decimal, metres, rate, span, speedOf } from "@/lib/format";
+import { ago, count, decimal, hourOf, metres, rate, span, speedOf } from "@/lib/format";
 import { alsoAt, drawnOf, gradeOf, homesAt, hoursOf, isFresh, isSpeaking, isRelief, isStudied, meansOf, mostOf, NAMES, seenOf, silence, stepAt } from "@/lib/risk";
 import type { Flood, Gauge, Place, Warning } from "@/lib/types";
 import { Icon } from "./Icon";
@@ -66,6 +66,8 @@ const Floods = ({ floods, place }: { floods: Flood[]; place: Place }) => {
 export function Now({ place, gauges, now, towns, onClose }: { place: Place; gauges: Gauge[]; now: number; towns: Towns; onClose: () => void }) {
   const next = place.forecast?.ahead ?? [], grade = gradeOf(place, now), last = place.hours.at(-1), f = place.forecast, most = mostOf(place), fresh = isFresh(place, now), before = last && place.hours.findLast(([at]) => at <= last[0] - 3 * HOUR);
   const speed = last && before ? (last[1] - before[1]) / ((last[0] - before[0]) / HOUR) : null, over = last && fresh ? last[1] >= place.flood : false, great = [...place.floods].sort((a, b) => b.peak - a.peak);
+  // The hours of the forecast count from when it was made, and the reader counts from now.
+  const left = (h: number) => { const n = Math.round((f!.hour + h * HOUR - now) / HOUR); return n < 1 ? "menos de 1 h" : `${n} h`; };
   return (
     <>
       <Who place={place} towns={towns} onClose={onClose} line={grade === "blind" ? silence(place, now) : meansOf(place, grade)}><Badge grade={grade} /></Who>
@@ -86,7 +88,7 @@ export function Now({ place, gauges, now, towns, onClose }: { place: Place; gaug
           </Card>
           <Card title={`Próximas ${hoursOf(place)} horas`} note={f ? `feita ${ago(now - f.made)}` : undefined}>
             {f ? <><dl><Fact label="Pode chegar a" big>{metres(most!)}</Fact></dl>
-              <table className="record"><thead><tr><th scope="col">Daqui a</th><th scope="col">Provável</th><th scope="col">Pode chegar a</th></tr></thead><tbody>{next.map((a) => <tr key={a.h}><th scope="row">{a.h} horas</th><td className={a.cm >= place.flood ? "over" : ""}>{metres(a.cm)}</td><td className={a.high >= place.flood ? "over" : ""}>{metres(a.high)}</td></tr>)}</tbody></table>
+              <table className="record"><thead><tr><th scope="col">Daqui a</th><th scope="col">Provável</th><th scope="col">Pode chegar a</th></tr></thead><tbody>{next.map((a) => <tr key={a.h}><th scope="row">{left(a.h)}<small>{hourOf(f.hour + a.h * HOUR)}</small></th><td className={a.cm >= place.flood ? "over" : ""}>{metres(a.cm)}</td><td className={a.high >= place.flood ? "over" : ""}>{metres(a.high)}</td></tr>)}</tbody></table>
               {hoursOf(place) > 12 && <p className="hint">Em cheia, o rio passou do “pode chegar a” em cerca de 2 de cada 10 vezes.</p>}</> : <p className="hint">Não há previsão para este lugar agora.</p>}
           </Card>
           <Card title="Ao alcance da água">

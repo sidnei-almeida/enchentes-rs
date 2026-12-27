@@ -105,6 +105,11 @@ def renew(line: float, readings: dict[datetime, float], since: datetime, said: l
     return floor, [(film(level, clock, run, *sides), {"start": clock + run[0] * HOUR, **facts(level, run), **warned(clock + run[0] * HOUR, warnings)}) for run in fresh]
 
 
+def top_of(now: int, before: int | None, came: list[int | None]) -> int:
+    """A peak on record higher than all that the gauge had said was measured later, by somebody. If not, it came from a reading, and falls with it."""
+    return max(now, before) if before and before > max((v for v in came if v is not None), default=0) + 1 else now
+
+
 def grow(link: psycopg.Connection) -> None:
     """Puts on the record what the last readings show, for every place."""
     towns: dict[str, tuple[float, list[str]]] = {}
@@ -130,7 +135,7 @@ def grow(link: psycopg.Connection) -> None:
             cursor.execute("delete from floods where slug = any(%s) and start >= %s", (slugs, floor))
             for i, (one, fact) in enumerate(found):
                 if i == 0 and kept and not kept["ended"]:
-                    fact["peak_cm"] = max(fact["peak_cm"], known[0] or 0)
+                    fact["peak_cm"] = top_of(fact["peak_cm"], known[0], kept["came"])
                     fact |= {f"{name}_h": fact[f"{name}_h"] if fact[f"{name}_h"] is not None else before for name, before in zip(WARNINGS, known[1:], strict=True)}
                 cursor.execute(f"insert into films (gauge, {', '.join(one)}) values (%s{', %s' * len(one)})", (gauge, *one.values()))
                 for slug in slugs:

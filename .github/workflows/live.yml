@@ -22,7 +22,7 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --frozen --no-dev
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: state
           key: state-${{ github.run_id }}
@@ -34,6 +34,12 @@ jobs:
       # The other rivers of the state, and the last days of every gauge for the screen.
       - if: ${{ !cancelled() }}
         run: uv run --frozen --no-dev python -W ignore -m pipeline.state_live base state log
+      # What was downloaded is kept even if a later step fails: the next run must not take the same readings for new ones.
+      - if: ${{ !cancelled() }}
+        uses: actions/cache/save@v4
+        with:
+          path: state
+          key: state-${{ github.run_id }}-${{ github.run_attempt }}
       - if: ${{ !cancelled() }}
         run: |
           cd log

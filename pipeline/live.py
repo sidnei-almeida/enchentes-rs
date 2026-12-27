@@ -58,6 +58,15 @@ def stormy(base: Path, state: Path, now: datetime) -> bool:
     return bool(near.max() > 17 or told.max() > 5.5 or (fallen and np.quantile(fallen, 0.75) > 10))
 
 
+def quiet(log: Path, kind: str, now: datetime) -> bool:
+    """One run in two can do less, if no place had a warning in the last one. A river goes on rising after the rain: weather alone never says so."""
+    files = sorted(log.glob(f"{kind}-*.csv"))
+    if not files or not now.hour // 3 % 2:
+        return False
+    last = pl.read_csv(files[-1], try_parse_dates=True).filter(pl.col("made") == pl.col("made").max())
+    return now - last["made"][0] < timedelta(hours=7) and (last["level"] == "none").all()
+
+
 def gauges(base: Path, state: Path, now: datetime) -> str:
     """Readings of the gauges since the last ones we have."""
     from pipeline.gauges import fetch
@@ -100,6 +109,7 @@ def rain_seen(base: Path, state: Path, now: datetime) -> str:
     clock = (now + timedelta(hours=3)).replace(minute=0, second=0, microsecond=0)
     start = datetime.fromisoformat((base / "until.txt").read_text().strip()) - WINDOW
     hours, got = [clock - timedelta(hours=h) for h in range(int((clock - start).total_seconds() // 3600))][::-1], 0
+    bad, why = 0, ""
     link = http.client.HTTPSConnection(satellite.HOST, timeout=30)
     for path in {state / f"satellite/{h:%Y-%m}.npz": None for h in hours}:
         mine = [h for h in hours if f"{h:%Y-%m}" == path.stem]
@@ -109,15 +119,23 @@ def rain_seen(base: Path, state: Path, now: datetime) -> str:
         for hour in mine:
             if hour in have and (have[hour] != satellite.MISSING).any():
                 continue
-            link.request("GET", satellite.SOURCE.format(hour))
-            reply = link.getresponse()
-            body = reply.read()
-            if reply.status == 200:
-                have[hour], got = satellite.tenths(satellite.read(body)[0]), got + 1
+            try:
+                link.request("GET", satellite.SOURCE.format(hour))
+                reply = link.getresponse()
+                body = reply.read()
+                if reply.status == 200:
+                    have[hour], got = satellite.tenths(satellite.read(body)[0]), got + 1
+            except Exception as error:  # noqa: BLE001 - an hour that is broken there must not take the others with it
+                bad, why = bad + 1, type(error).__name__
+                link.close()
+                if bad == 6:
+                    break
         order = sorted(have)
         if order:
             np.savez_compressed(path, rain=np.stack([have[h] for h in order]), lat=lat, lon=lon, hours=np.array(order, "datetime64[h]"))
-    return f"{got} hours"
+    if bad and not got:
+        raise ConnectionError(why)
+    return f"{got} hours" + (f", {bad} failed: {why}" if bad else "")
 
 
 def rain_told(state: Path, now: datetime) -> str:
@@ -138,15 +156,22 @@ def rain_told(state: Path, now: datetime) -> str:
 
 
 def dams(state: Path, now: datetime) -> str:
-    old = pl.read_parquet(state / "dams.parquet")
-    for month in sorted({(now - timedelta(days=3)).replace(day=1).date(), now.replace(day=1).date()}):
-        with urllib.request.urlopen(DAMS.format(month), timeout=60) as reply:
-            new = pl.read_parquet(io.BytesIO(reply.read()))
+    old, late = pl.read_parquet(state / "dams.parquet"), []
+    months = sorted({(now - timedelta(days=3)).replace(day=1).date(), now.replace(day=1).date()})
+    for month in months:
+        try:
+            with urllib.request.urlopen(DAMS.format(month), timeout=60) as reply:
+                new = pl.read_parquet(io.BytesIO(reply.read()))
+        except Exception as error:  # noqa: BLE001 - the file of a new month comes late, and the month before must not wait for it
+            late.append(f"{month:%Y-%m} {type(error).__name__}")
+            continue
         name = pl.col("nom_reservatorio").str.strip_chars()
         old = newest(old, new.filter(name.is_in(old["dam"].unique().to_list())).select(
             dam=name, at=pl.col("din_instante").cast(pl.Datetime("us")).dt.round("1h"), up="val_nivelmontante", out="val_vazaodefluente", inn="val_vazaoafluente"), ["dam", "at"])
+    if len(late) == len(months):
+        raise ConnectionError(late[-1])
     old.write_parquet(state / "dams.parquet")
-    return f"until {old.drop_nulls('out')['at'].max():%d %Hh}"
+    return f"until {old.drop_nulls('out')['at'].max():%d %Hh}" + (f", without {', '.join(late)}" if late else "")
 
 
 # The same tables as in the exam.
@@ -291,7 +316,7 @@ def main() -> None:
             run[name] = f"failed: {type(error).__name__}"
         run[f"{name}_s"] = round(time.time() - start)
         print(name, run[name], run[f"{name}_s"], "s", flush=True)
-        if name == "rain_forecast" and "now" not in sys.argv and local.hour // 3 % 2 and not stormy(base, state, local):
+        if name == "rain_forecast" and "now" not in sys.argv and quiet(log, "forecasts", local) and not stormy(base, state, local):
             return print("calm: the next run will do")
     arrived(base, state, log, stamp)
     with tempfile.TemporaryDirectory() as folder:

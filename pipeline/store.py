@@ -107,7 +107,7 @@ def fixed(link: psycopg.Connection, base: Path) -> None:
 def recent(link: psycopg.Connection) -> None:
     codes = [code for (code,) in link.execute("select code from gauges").fetchall()]
     hourly = pl.scan_parquet("data/hourly.parquet").filter(pl.col("code").is_in(codes)).collect()
-    put(link, "readings", hourly.filter(pl.col("at") > hourly["at"].max() - timedelta(days=KEPT)).select("code", "at", "rain", cm="truth").drop_nulls("cm"))
+    put(link, "readings", hourly.filter(pl.col("at") > hourly["at"].max() - timedelta(days=KEPT)).select("code", "at", "rain", cm="truth").filter(pl.col("cm").is_not_null() | pl.col("rain").is_not_null()))
 
 
 def live(link: psycopg.Connection, log: Path) -> None:
@@ -121,10 +121,10 @@ def live(link: psycopg.Connection, log: Path) -> None:
 def now(link: psycopg.Connection, file: Path) -> None:
     """The last days again at every run: what was late, or lost while ANA was down, comes in the next one."""
     read = pl.read_parquet(file).select("code", "at", "rain", cm="truth")
-    put(link, "readings", read.drop_nulls("cm"))
+    # An hour whose level was lost or refused still has its rain. One that looked right before and was refused later loses its level here.
+    put(link, "readings", read)
     with link.cursor() as cursor:
-        # A reading that looked right and was refused later, with the ones that came after it.
-        cursor.executemany("delete from readings where code = %s and at = %s", read.filter(pl.col("cm").is_null()).select("code", "at").rows())
+        cursor.execute("delete from readings where cm is null and rain is null")
         cursor.execute("delete from readings where at < (select max(at) from readings) - make_interval(days => %s)", (KEPT,))
     link.commit()
     films.grow(link)

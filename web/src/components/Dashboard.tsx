@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ALL, BASINS, fits, gaugesOf, type Filter } from "@/lib/filter";
 import { lastSeen, momentsOf, paceAt, topOf } from "@/lib/film";
 import { count, metres, momentOf, speedOf } from "@/lib/format";
-import { drawnOf, gradeOf, GRADES, hoursOf, isFresh, isStudied, levelAt, levelOf, MEANS, mostOf, NAMES, share, summary, waterAt, type Grade } from "@/lib/risk";
+import { drawnOf, gradeOf, GRADES, held, holds, hoursOf, isFresh, isStudied, levelAt, levelOf, MEANS, mostOf, NAMES, share, summary, waterAt, type Grade } from "@/lib/risk";
 import type { Film, Flood, Place, State } from "@/lib/types";
 import type { Pool } from "@/lib/water";
 import { Flow, Small } from "./Flow";
@@ -36,7 +36,7 @@ function useSome(places: Place[], grades: Record<string, Grade>, view: View, fil
     const close = (p: Place) => share(p, Math.max(mostOf(p) ?? 0, p.hours.at(-1)?.[1] ?? 0)), open = places.filter((p) => able(p, view)), some = open.filter((p) => fits(p, grades, filter));
     const order = [...some].sort((a, b) => RANK(grades[a.slug]) - RANK(grades[b.slug]) || close(b) - close(a));
     const down = (all: Place[]) => [...all].sort((a, b) => ALONG.indexOf(a.basin) - ALONG.indexOf(b.basin) || a.order - b.order);
-    return { open: down(open), order, some: down(some), nearest: order.filter((p, i) => grades[p.slug] !== "blind" && order.findIndex((q) => q.gauge === p.gauge) === i).slice(0, 7), only: some.length < places.length ? new Set(some.map((p) => p.slug)) : null };
+    return { open: down(open), order, some: down(some), nearest: order.filter((p, i) => grades[p.slug] !== "blind" && p.hours.length > 0 && order.findIndex((q) => q.gauge === p.gauge) === i).slice(0, 7), only: some.length < places.length ? new Set(some.map((p) => p.slug)) : null };
   }, [places, grades, view, filter]);
 }
 
@@ -93,7 +93,7 @@ export function Dashboard({ first }: { first: State }) {
     return () => { clearInterval(tick); clearInterval(ask); clearTimeout(start); };
   }, []);
 
-  const { places, gauges } = state, grades = useGrades(places, now), { open: listed, some, nearest, only } = useSome(places, grades, view, filter), filtered = filter.basin !== null || filter.grade !== null;
+  const still = holds(state.places, now), places = useMemo(() => held(state.places, still), [state.places, still]), { gauges } = state, grades = useGrades(places, now), { open: listed, some, nearest, only } = useSome(places, grades, view, filter), filtered = filter.basin !== null || filter.grade !== null;
   // With no town chosen every view is about the whole state, or about the river of the filter.
   const asked = places.find((p) => p.slug === chosen) ?? null, place = asked && able(asked, view) ? asked : null, slug = place?.slug ?? null;
   const last = place?.hours.at(-1)?.[1] ?? null, ahead = place ? mostOf(place) : null, level = place ? (tried[place.slug] ?? place.flood) : 0;
@@ -108,7 +108,7 @@ export function Dashboard({ first }: { first: State }) {
   const fresh = place ? isFresh(place, now) : false, coming = view === "now" && place && ahead !== null && ahead > (last ?? 0) ? ahead : null;
   const shown = !place ? null : view === "rise" ? level : view === "past" ? (film && hour !== null ? (seen?.cm ?? null) : flood!.peak) : fresh ? last : null;
   const told = shown === null ? "" : view === "now" ? `Água agora, com o rio em ${metres(shown)}` : `Água com o rio em ${metres(shown)}`, great = flood && isGreat(flood) && EYES.includes(slug!);
-  const near = useOthers(places, grades, view, slug), whole = useWhole(some, view, !place && (view === "rise" || view === "past"), month, part), others = view === "now" ? near : whole.pools, kept = whole.only ?? only;
+  const near = useOthers(places, grades, view, slug), whole = useWhole(some, view, !place && (view === "rise" || view === "past"), month, part), others = view === "now" ? near : whole.pools, open_ = whole.only ?? only, kept = open_ && slug && !open_.has(slug) ? new Set([...open_, slug]) : open_;
   const water: Water = {
     cm: shown, told, others, next: coming,
     ran: !place ? null : coming !== null ? waterAt(place, coming) : !flood || !drawnOf(place) ? null : great ? `${slug}/2024` : hour === null ? null : waterAt(place, flood.peak),
@@ -158,7 +158,7 @@ export function Dashboard({ first }: { first: State }) {
   const where = filter.basin ? BASINS[filter.basin] : null, list = some.map((p) => grades[p.slug]);
   return (
     <main className={`board ${view}`}>
-      <Rail view={view} places={listed} grades={grades} filter={filter} now={now} made={Math.max(0, ...places.map((p) => p.forecast?.made ?? 0))} chosen={place} lit={lit} onOpen={open} onFilter={narrow} onChoose={pick} onLit={setLit} />
+      <Rail view={view} places={listed} grades={grades} filter={filter} now={now} made={Math.max(0, ...state.places.map((p) => p.forecast?.made ?? 0))} chosen={place} lit={lit} onOpen={open} onFilter={narrow} onChoose={pick} onLit={setLit} />
       {view === "score" ? <Scores places={some} where={where} chosen={asked} towns={towns} onChoose={(next) => setChosen(next === chosen ? null : next)} onFlood={(o) => { setView("past"); setDrawn(false); setMonth(null); watchOld(o); }} onLit={setLit} /> : (
         <section className="stage">
           <div className="scene">

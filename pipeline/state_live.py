@@ -19,7 +19,7 @@ import polars as pl
 from pipeline import state_model as model
 from pipeline.clean import clean
 from pipeline.gauges import fetch
-from pipeline.live import newest, write
+from pipeline.live import newest, quiet, write
 from pipeline.state import BANDS, PLACES
 
 DAYS = 24  # of each gauge: a broken one is found by its last three weeks
@@ -27,15 +27,6 @@ SHOWN = 6  # days kept for the screen
 PATIENCE = 270  # seconds with ANA
 JUST = 900  # seconds: what pipeline/live.py asked in this same run is not asked again
 TOLD = "https://previous-runs-api.open-meteo.com/v1/forecast?hourly=precipitation_previous_day1,precipitation_previous_day2&models=jma_seamless&past_days=3&forecast_days=4&timezone=America/Sao_Paulo"
-
-
-def quiet(log: Path, now: datetime) -> bool:
-    """One run in two leaves alone the gauges that no forecast hears, if no place had a warning: the free machine has a number of minutes."""
-    files = sorted(log.glob("state-*.csv"))
-    if not files or not now.hour // 3 % 2:
-        return False
-    last = pl.read_csv(files[-1], try_parse_dates=True).filter(pl.col("made") == pl.col("made").max())
-    return now - last["made"][0] < timedelta(hours=7) and (last["level"] == "none").all()
 
 
 def readings(base: Path, folder: Path, calm: bool) -> pl.DataFrame:
@@ -136,8 +127,8 @@ def warning(line: float, now: float, said: dict[int, tuple[float, float]]) -> st
 def main() -> None:
     base, state, log = (Path(a).resolve() for a in sys.argv[1:4])
     local = datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=3)
-    hourly = readings(base, state / "all", quiet(log, local))
-    hourly.filter(pl.col("at") > local - timedelta(days=SHOWN)).drop_nulls("level").write_parquet(state / "now.parquet")
+    hourly = readings(base, state / "all", quiet(log, "state", local))
+    hourly.filter(pl.col("at") > local - timedelta(days=SHOWN)).filter(pl.col("level").is_not_null() | pl.col("rain").is_not_null()).write_parquet(state / "now.parquet")
     hour = np.datetime64(local.replace(minute=0, second=0, microsecond=0), "h")
     first = hour - np.timedelta64(24 * 36, "h")
     at = np.arange(first, hour + np.timedelta64(1, "h"))

@@ -53,7 +53,7 @@ def packed(one: dict, grid: float) -> list:
 def write(path: Path, features: list[tuple[object, dict]], digits: int = 5, small: bool = False) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     grid = 10.0**-digits
-    rows = [{"type": "Feature", "properties": facts, "geometry": mapping(small)} for one, facts in features if not (small := shapely.set_precision(one, grid)).is_empty]
+    rows = [{"type": "Feature", "properties": facts, "geometry": mapping(snapped)} for one, facts in features if not (snapped := shapely.set_precision(one, grid)).is_empty]
     if small:
         path.write_text(json.dumps({"grid": digits, "packed": [[row["properties"], row["geometry"]["type"], packed(row["geometry"], grid)] for row in rows]}, separators=(",", ":"), ensure_ascii=False))
         return

@@ -27,6 +27,12 @@ export function meansOf(p: Place, grade: Grade): string {
   return MEANS[grade];
 }
 
+/** A forecast older than this says nothing of what comes. */
+const LATE = 9 * HOUR;
+/** What of the forecasts still holds: none that is late, and where the gauge speaks no hour that is already gone. The key changes only when this does. */
+export const holds = (places: Place[], now: number) => places.map((p) => (!p.forecast ? "" : now - p.forecast.hour >= LATE ? "late" : isFresh(p, now) ? p.forecast.ahead.filter((a) => p.forecast!.hour + a.h * HOUR > now).length : "all")).join();
+export const held = (places: Place[], key: string): Place[] => { const is = key.split(","); return places.map((p, i) => { const f = p.forecast, n = is[i]; return !f || n === "all" || Number(n) === f.ahead.length ? p : n === "late" || !Number(n) ? { ...p, forecast: null, late: f.made } : { ...p, forecast: { ...f, ahead: f.ahead.slice(-Number(n)) } }; }); };
+
 /** Whether the gauge spoke in the last hours. */
 export const isFresh = (p: Place, now: number) => p.hours.length > 0 && now - p.hours.at(-1)![0] < 6 * HOUR;
 /** The highest the forecast says the river can get. */
@@ -42,7 +48,8 @@ export function summary(grades: Grade[]): string {
 export function silence(p: Place, now: number): string {
   const last = p.hours.at(-1);
   if (!isFresh(p, now)) return `${last ? `A última leitura da régua foi ${ago(now - last[0])}.` : "A régua não envia leitura há dias."} Não dá para dizer que está seguro.`;
-  return `${p.forecast ? `A última previsão é de ${ago(now - p.forecast.made)}.` : "Não há previsão para este lugar agora."} O nível é o medido, mas não dá para dizer o que vem.`;
+  const made = p.forecast?.made ?? p.late;
+  return `${made ? `A última previsão é de ${ago(now - made)}.` : "Não há previsão para este lugar agora."} O nível é o medido, mas não dá para dizer o que vem.`;
 }
 
 /** How rare a level is for a gauge with no official flood level: 0 common, 1 higher than 90% of its readings, 2 higher than 99%. */
@@ -52,7 +59,7 @@ export const isSpeaking = (g: Gauge, now: number) => g.last !== null && now - g.
 
 /** What a place is in now. A silent gauge or a late forecast is never shown as calm. */
 export function gradeOf(p: Place, now: number): Grade {
-  const last = p.hours.at(-1), fresh = isFresh(p, now), told = p.forecast && now - p.forecast.hour < 9 * HOUR;
+  const last = p.hours.at(-1), fresh = isFresh(p, now), told = p.forecast && now - p.forecast.hour < LATE;
   if (fresh && last![1] >= p.flood) return "flood";
   if (told && p.forecast!.warning !== "none") return p.forecast!.warning;
   // Above the official alert level the river is watched, whatever the forecast says.

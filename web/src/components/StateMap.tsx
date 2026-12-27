@@ -190,12 +190,13 @@ export function StateMap({ pins: every, gauges, now, water, heat, chosen, lit, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gauges, ready, flows]);
 
-  const place = useMemo(() => pins.find((p) => p.place.slug === chosen)?.place ?? null, [pins, chosen]), slug = place?.slug;
+  const place = useMemo(() => pins.find((p) => p.place.slug === chosen)?.place ?? null, [pins, chosen]), slug = place?.slug, there = useRef<string | undefined>(undefined);
   useEffect(() => {
     const m = map.current;
     if (!m || !ready) return;
     const put = (source: string, data: GeoJSON.FeatureCollection) => (m.getSource(source) as GeoJSONSource).setData(data);
-    goTo(m, place, gauges, picked, limits.current, some);
+    if (!slug || slug !== there.current) goTo(m, place, gauges, picked, limits.current, some);
+    there.current = slug;
     if (!place || !drawnOf(place)) { if (place) for (const one of ["streets", "built", "services"]) put(one, NOTHING); return; }
     let live = true;
     const from = drawnOf(place)!.from;

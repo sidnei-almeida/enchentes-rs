@@ -62,7 +62,8 @@ def save(code: str) -> int:
     today, new, empty = date.today(), 0, 0
     for year in range(today.year, FIRST_YEAR - 1, -1):
         path = RAW / f"{code}-{year}.parquet"
-        if path.exists() and year < today.year:
+        # A year is complete only in a file that was written when it was over.
+        if path.exists() and date.fromtimestamp(path.stat().st_mtime) > date(year + 1, 1, 2):
             height = pl.scan_parquet(path).select(pl.len()).collect().item()
         else:
             frame = fetch(code, date(year, 1, 1), min(date(year, 12, 31), today))

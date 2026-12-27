@@ -168,6 +168,7 @@ def place(slug: str) -> tuple[str, dict]:
         return np.where(here, grid[np.clip(row, 0, grid.shape[0] - 1), np.clip(col, 0, grid.shape[1] - 1)], np.nan)
 
     people = census(spot["town"]).with_columns(level=pl.lit(0.0))
+    homes = people.filter(pl.col("kind") == "1").height  # of the whole municipality, also where the picture does not get
     people = people.with_columns(level=pl.Series(level_at(people["lon"].to_numpy(), people["lat"].to_numpy(), wet))).filter(pl.col("level").is_not_nan())
     inside = lambda s: west < s[0] < east and south < s[1] < north
     named = street(slug) + [s for s in register(spot["town"]) if inside(s)]
@@ -188,7 +189,7 @@ def place(slug: str) -> tuple[str, dict]:
     under = lambda table: [int((table["level"] <= cm).sum()) for cm in levels]
     count = lambda kinds: [sum(0 < m <= cm for kind, m in mine if kind in kinds) for cm in levels]
     row = {"town": spot["town"], "levels": levels, "home": under(people.filter(pl.col("kind") == "1")), "firm": under(firms), "farm": under(people.filter(pl.col("kind") == "3")), "school": count(("school",)), "health": count(("health",)),
-           "safety": count(("police", "fire")), "public": count(("public", "care", "water", "power")), "homes": people.filter(pl.col("kind") == "1").height, "firms": firms.height}
+           "safety": count(("police", "fire")), "public": count(("public", "care", "water", "power")), "homes": homes, "firms": firms.height}
     print(f"{slug:22} {len(keep):5} places on the map, of {row['homes']:6} homes {row['home'][0]:5} at {levels[0]} and {row['home'][-1]:6} at {levels[-1]}; firms {row['firm'][-1]}, schools {row['school'][-1]}, health {row['health'][-1]}, police and fire {row['safety'][-1]}, public {row['public'][-1]}", flush=True)
     return slug, row
 
