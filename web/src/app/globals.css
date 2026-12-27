@@ -152,7 +152,7 @@ dl { display: grid; gap: 0.95rem; } .fact dt { color: var(--dim); font-size: 0.8
   .tabs button { padding: 0.9rem 0.8rem; grid-template-columns: minmax(0, 1fr); } .tabs b { font-size: 1.4rem; } .tabs b small { font-size: 0.8rem; margin-left: 0.3rem; } .tabs em { white-space: normal; font-size: 0.74rem; } .scores .scene { height: auto; overflow: visible; } .leads { padding: 0 1rem 1rem; } .lead { grid-template-columns: 6.6rem minmax(0, 1fr) 4.2rem; column-gap: 0.8rem; } .lead small, .lead em:nth-of-type(n + 2), .lead.top button:nth-of-type(n + 3) { display: none; } .lead-rows { grid-auto-rows: 2.1rem; } .lead.top s:nth-child(2n) { display: none; }
   .cards.proof, .cards.proof-of { height: auto; grid-template: none / minmax(0, 1fr); } .cards:is(.proof, .proof-of) > .card:nth-child(n) { grid-area: auto; border-bottom: 1px solid var(--line); } .cards.proof-of .spans { max-height: 11rem; } .fine .lead-rows { max-height: none; } .fine .run small { display: none; }
 }
-@media (prefers-reduced-motion: reduce) { .ruler .water path, .wave { animation: none; } * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .ruler .water path, .wave { animation: none; } *, ::before, ::after { transition: none !important; } }
 
 /* Movement. What is new on the screen settles like water, once: the words rise a little, the threads and the lines run from their start, the big
    number comes up from its own base and is never a false one on the way. The hairlines of the board stay still. See useFresh.ts. */
