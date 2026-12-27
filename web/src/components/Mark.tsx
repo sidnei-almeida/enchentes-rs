@@ -4,12 +4,19 @@ import { count, metres, speedOf } from "@/lib/format";
 import { isFresh, levelOf, mostOf, NAMES, silence, speedOfPlace, stepAt, thingsOf, type Grade } from "@/lib/risk";
 import type { Place } from "@/lib/types";
 import { Small } from "./Flow";
-import { Num } from "./Num";
 
 export const Badge = ({ grade }: { grade: Grade }) => <span className={`badge ${grade}`}><Sign grade={grade} />{NAMES[grade]}</span>;
 
-/** A warning is a column of four lights that fills up like a river does: one for observation, four for a flood. */
-export const Sign = ({ grade }: { grade: Grade }) => <i className={`sign ${grade}`} aria-hidden />;
+/** A place on the map: a point, and the more it has to be watched the more of a target it is: a ring as thin as a hair, then the four ticks.
+ * The shape says it without the colour, and the white of the ring keeps it apart from the red of its municipality. */
+export const Sign = ({ grade }: { grade: Grade }) => (
+  <svg className={`sign ${grade}`} viewBox="0 0 24 24" aria-hidden>
+    {grade === "blind" ? <circle className="line" cx={12} cy={12} r={3.2} /> : <circle className="full" cx={12} cy={12} r={{ flood: 2.7, alarm: 2.7, attention: 2.7, observation: 2.7, none: 2.2 }[grade]} />}
+    {(grade === "flood" || grade === "alarm") && <circle className="line" cx={12} cy={12} r={7} />}
+    {grade === "flood" && <path className="line" d="M12 1V5M12 19V23M1 12H5M19 12H23" />}
+    {grade === "attention" && <path className="line" d="M12 4V7.5M12 16.5V20M4 12H7.5M16.5 12H20" />}
+  </svg>
+);
 
 /** What a place has to say when the pointer is on it. */
 export function Told({ place, grade, now }: { place: Place; grade: Grade; now: number }) {
@@ -17,7 +24,7 @@ export function Told({ place, grade, now }: { place: Place; grade: Grade; now: n
   return (
     <>
       <header><div><b>{place.name}</b><span>{place.river}</span></div><Badge grade={grade} /></header>
-      <p className="big"><Num>{levelOf(place, now)}</Num>{isFresh(place, now) && speed !== null && <small>{speedOf(speed)}</small>}</p>
+      <p className="big">{levelOf(place, now)}{isFresh(place, now) && speed !== null && <small>{speedOf(speed)}</small>}</p>
       {place.hours.length > 0 && <Small hours={place.hours} forecast={place.forecast} flood={place.flood} usual={place.usual} now={now} />}
       {grade === "blind" ? <p>{silence(place, now)}</p> : (
         <dl>

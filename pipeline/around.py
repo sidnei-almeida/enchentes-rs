@@ -26,6 +26,7 @@ from shapely.geometry import shape
 ROOT, PLACES_FILE = Path("data/risco"), Path("data/places/spots.json")
 SPOTS: dict[str, dict] = json.loads(PLACES_FILE.read_text()) if PLACES_FILE.exists() else {}
 SIDE, UPDOWN, CELL = 0.085, 0.07, 1 / 3600
+BEYOND = 0.165, 0.135  # degrees to each side in which the water is worked out: past the town it goes back into its bed before the end
 AGENT = {"User-Agent": "river-map-build/1.0"}
 IBGE = "https://geoftp.ibge.gov.br/organizacao_do_territorio/malhas_territoriais/malhas_municipais/municipio_2024/UFs/RS/RS_Municipios_2024.zip"
 TERRAIN = "/vsicurl/https://metadados.snirh.gov.br/files/anadem_v1_tiles/anadem_v1_{}.tif"
@@ -40,6 +41,11 @@ NAMED = {"Rio Uruguai": ("uruguai", "uruguay"), "Guaíba": ("jacuí", "guaíba")
 def box_of(slug: str) -> tuple[float, float, float, float]:
     lon, lat = SPOTS[slug]["lon"], SPOTS[slug]["lat"]
     return lon - SIDE, lat - UPDOWN, lon + SIDE, lat + UPDOWN
+
+
+def wide_box_of(slug: str) -> tuple[float, float, float, float]:
+    lon, lat = SPOTS[slug]["lon"], SPOTS[slug]["lat"]
+    return lon - BEYOND[0], lat - BEYOND[1], lon + BEYOND[0], lat + BEYOND[1]
 
 
 def elements(slug: str) -> list[dict]:
@@ -107,11 +113,11 @@ def ground(slug: str) -> str:
     import rasterio
     from rasterio.warp import Resampling, reproject
 
-    out, box = ROOT / f"anadem/places/{slug}.tif", box_of(slug)
+    out, box = ROOT / f"anadem/wide/{slug}.tif", wide_box_of(slug)
     if out.exists():
         return f"{slug}: there"
     out.parent.mkdir(parents=True, exist_ok=True)
-    size = round(2 * UPDOWN / CELL), round(2 * SIDE / CELL)
+    size = round(2 * BEYOND[1] / CELL), round(2 * BEYOND[0] / CELL)
     frame, grid = rasterio.transform.from_bounds(*box, size[1], size[0]), np.full(size, np.nan, "float32")
     with rasterio.Env(GDAL_HTTP_USERAGENT=AGENT["User-Agent"], GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_HTTP_MAX_RETRY="3"):
         for tile in {("21" if x < -54 else "22") + ("J" if y > -32 else "H") for x in box[::2] for y in box[1::2]}:

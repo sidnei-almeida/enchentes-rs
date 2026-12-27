@@ -18,16 +18,21 @@ import shapely
 from PIL import Image
 from rasterio import features
 from rasterio.transform import from_bounds
-from scipy.ndimage import binary_dilation, distance_transform_edt, gaussian_filter
+from rasterio.warp import Resampling, reproject
+from scipy.ndimage import binary_dilation, distance_transform_edt, gaussian_filter, label
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import dijkstra
 from shapely.geometry import shape
 
-from pipeline.around import SPOTS, elements, water_of
+from pipeline.around import SPOTS, elements, water_of, wide_box_of
+from pipeline.plain import buildings, reached
 from pipeline.shapes import OUT
+from pipeline.store import PLACES
 
 FACTS = Path("web/src/lib/depth.json")
-WIDE, SIDE, UPDOWN = 1024, 0.105, 0.085
+WIDE = 1536
+SEAM = 70  # spots over which a study gives place to the terrain, before the line where the study ends
+HILL = 600  # cm over the last outline: ground higher than that is all the same
 UNDER = 150  # cm under the first outline from where the water leaves the bed
 SPREAD = 260  # metres from the middle of the river where the water loses most of its speed
 
@@ -70,9 +75,9 @@ def arrival(red: np.ndarray, own: list, frame, inside) -> np.ndarray:
 
 def place(slug: str, source: str, levels: list[int]) -> tuple[str, dict]:
     spot = SPOTS[slug]
-    box = (spot["lon"] - SIDE, spot["lat"] - UPDOWN, spot["lon"] + SIDE, spot["lat"] + UPDOWN)
-    metres = 2 * SIDE * 111_320 * np.cos(np.radians(spot["lat"])) / WIDE
-    size = round(2 * UPDOWN * 110_900 / metres), WIDE
+    box = wide_box_of(slug)
+    metres = (box[2] - box[0]) * 111_320 * np.cos(np.radians(spot["lat"])) / WIDE
+    size = round((box[3] - box[1]) * 110_900 / metres), WIDE
     frame = from_bounds(*box, size[1], size[0])
     inside = shapely.box(*box)
     paint = lambda shapes: features.rasterize(shapes, out_shape=size, transform=frame) > 0 if shapes else np.zeros(size, bool)
@@ -91,6 +96,8 @@ def place(slug: str, source: str, levels: list[int]) -> tuple[str, dict]:
             near, far = distance_transform_edt(~below), distance_transform_edt(wet)
             level[ring] = low + (cm - low) * (near / (near + far))[ring]
         below, low = wet, cm
+    if slug in PLACES:
+        level, below = further(slug, level, below, bed, levels, size, frame)
     # Dry ground goes on rising from the last shore, so that the edge of the water is never a step.
     away = distance_transform_edt(~below)
     level[bed] = base
@@ -126,17 +133,28 @@ def place(slug: str, source: str, levels: list[int]) -> tuple[str, dict]:
     path = OUT / slug / "depth.webp"
     Image.fromarray(picture).save(path, lossless=True, quality=70, method=4)
     Image.fromarray(arrival(np.round(red), [one for one, weight in lines if weight == 1], frame, inside).astype("uint8")).save(OUT / slug / "arrive.webp", quality=95, method=6)
-    # Where the study itself was cut the water does not end: the screen lets it fade out there.
-    cut = edge(red, bed)
     print(f"{slug}: {size[1]} x {size[0]}, {metres:.0f} m a spot, {path.stat().st_size // 1000} kB", flush=True)
-    return slug, {"box": [round(v, 5) for v in box], "base": base, "top": top, "size": [size[1], size[0]], "metres": round(metres, 2), "cut": cut}
+    return slug, {"box": [round(v, 5) for v in box], "base": base, "top": top, "size": [size[1], size[0]], "metres": round(metres, 2)}
 
 
-def edge(red: np.ndarray, bed: np.ndarray) -> list[float]:
-    """Where the study ends on each side. The bed of the river does not count: it goes on after the study."""
-    tall, wide = red.shape
-    low = np.argwhere((red > 0) & (red <= 250) & ~binary_dilation(bed, iterations=8))
-    return [round(float(v), 4) for v in (low[:, 1].min() / wide, low[:, 0].min() / tall, low[:, 1].max() / wide, low[:, 0].max() / tall)]
+def further(slug: str, level: np.ndarray, below: np.ndarray, bed: np.ndarray, levels: list[int], size: tuple, frame) -> tuple[np.ndarray, np.ndarray]:
+    """A study of a town ends on a straight line, and the river does not. On the last stretch before that line the drawing goes over from the
+    study to the terrain, little by little, and past it the terrain alone says where the water goes, until it is back in its bed."""
+    low, base, top = np.argwhere(below & ~binary_dilation(bed, iterations=8)), levels[0] - UNDER, levels[-1]
+    (north, west), (south, east) = low.min(0), low.max(0)
+    rows, cols = np.indices(size)
+    within = np.minimum(np.minimum(rows - north, south - rows), np.minimum(cols - west, east - cols)) - 3
+    trust = np.clip(within / SEAM, 0, 1)
+    trust = gaussian_filter((trust * trust * (3 - 2 * trust)).astype("float32"), 6)
+    trust[within <= 0] = 0
+    ground, _, old, _ = reached(slug, shapely.centroid(buildings(slug)))
+    raw = np.full(size, top + HILL, "float32")
+    reproject(np.clip(ground, base + 1, top + HILL).astype("float32"), raw, src_transform=old, src_crs="EPSG:4326", dst_transform=frame, dst_crs="EPSG:4326", resampling=Resampling.bilinear)
+    study = np.where(below, np.nan_to_num(level, nan=base), top + np.minimum(distance_transform_edt(~below) * 25, HILL))
+    out = trust * study + (1 - trust) * raw
+    spots, _ = label((out <= top) | bed, structure=np.ones((3, 3)))
+    wet = np.isin(spots, np.unique(spots[bed])) & (out <= top)
+    return np.where(wet, out, np.nan), wet | bed
 
 
 def main(only: list[str]) -> None:

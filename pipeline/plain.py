@@ -10,6 +10,7 @@ Run: python -m pipeline.plain [exam | limits | a place ...]
 import json
 import sys
 from concurrent.futures import ProcessPoolExecutor
+from datetime import date
 from multiprocessing import get_context
 from pathlib import Path
 
@@ -17,9 +18,12 @@ import numpy as np
 import polars as pl
 import rasterio
 import shapely
+from PIL import Image
 from rasterio import features
+from rasterio.transform import from_bounds
 from scipy.ndimage import (
     binary_dilation,
+    binary_opening,
     distance_transform_edt,
     gaussian_filter,
     label,
@@ -28,7 +32,8 @@ from scipy.ndimage import (
 )
 from shapely.geometry import shape
 
-from pipeline.around import SPOTS, box_of, elements, water_of
+from pipeline import radar
+from pipeline.around import BEYOND, NAMED, SPOTS, box_of, elements, water_of, wide_box_of
 from pipeline.risk import ROOT, TOWNS, flooded
 from pipeline.shapes import FINE, METRE, OUT, land, smooth, tidy, write
 from pipeline.store import PLACES
@@ -45,6 +50,7 @@ STEP, MANY = 50, 12  # cm between levels, and how many levels at most before the
 SERVICES = {"school": "school", "kindergarten": "school", "college": "school", "university": "school", "hospital": "health", "clinic": "health", "doctors": "health", "fire_station": "fire", "police": "police"}
 PEAK_2024 = {"mucum": 2600, "encantado": 2314, "lajeado": 3367, "sao-sebastiao-do-cai": 1751, "montenegro": 1002, "porto-alegre": 537}  # where our own record stops short of it
 ALL = np.ones((3, 3))
+WHOLE = 0.6  # of the way to the end of what is worked out, up to where the flood is drawn as it is
 
 
 def buildings(slug: str) -> np.ndarray:
@@ -73,13 +79,14 @@ def last(slug: str) -> int:
     return max(PEAK_2024.get(slug, 0), round(SPOTS[slug]["top"]))
 
 
-def reached(slug: str, centres: np.ndarray) -> tuple[np.ndarray, np.ndarray, rasterio.Affine]:
-    """The level of the gauge at which each piece of ground gets wet, and the river itself."""
+def reached(slug: str, centres: np.ndarray, without: str | None = None) -> tuple[np.ndarray, np.ndarray, rasterio.Affine, np.ndarray]:
+    """The level of the gauge at which each piece of ground gets wet, the river itself, and what the terrain alone would say.
+    `without` leaves out what the radar saw on a day, or on every day ("all")."""
     spot = SPOTS[slug]
-    with rasterio.open(ROOT / f"anadem/places/{slug}.tif") as source:
+    with rasterio.open(ROOT / f"anadem/wide/{slug}.tif") as source:
         grid, frame = source.read(1), source.transform
     grid = np.where(np.isnan(grid), 1e4, grid)
-    own, beds = water_of(slug)
+    own, beds, others = streams(slug)
     line = features.rasterize([shapely.buffer(one, 0.0002) for one in own], out_shape=grid.shape, transform=frame, all_touched=True) > 0
     wide = [b for b in beds if any(b.intersects(one) for one in own)]
     river = line | (features.rasterize(wide, out_shape=grid.shape, transform=frame) > 0 if wide else False)
@@ -104,7 +111,44 @@ def reached(slug: str, centres: np.ndarray) -> tuple[np.ndarray, np.ndarray, ras
     if first < flood:
         held = np.where(raw <= first, raw + flood - first, np.where(raw < high, flood + ((raw - first) / (high - first)) ** BEND * (high - flood), raw))
     part = gaussian_filter(binary_dilation(town, ALL, 4).astype("float32"), 1.5)
-    return raw + part * (held - raw), river, frame
+    plain = raw + part * (held - raw)
+    seen = [one for one in radar.scenes(slug) if without != "all" and one[0] != without]
+    closing = ends(slug, river | (features.rasterize([shapely.buffer(one, 0.0002) for one in others], out_shape=grid.shape, transform=frame) > 0 if others else False), frame, levels(slug))
+    level = radar.learn(plain, seen, part > 0, last(slug) if slug in EAST else None) + closing
+    return level, river, frame, plain + closing
+
+
+def streams(slug: str) -> tuple[list, list, list]:
+    """The line of the river of the gauge, the water drawn in its width, and the other rivers, as far as the water is worked out."""
+    near, beds = water_of(slug)
+    frame = shapely.box(*wide_box_of(slug))
+    named = NAMED.get(SPOTS[slug]["river"], (SPOTS[slug]["river"].replace("Rio ", "").lower(),))
+    state = [(f["properties"].get("n", "").lower(), shape(f["geometry"])) for f in json.loads((OUT / "state.json").read_text())["features"] if f["properties"]["t"] == "river"]
+    here = [(name, part) for name, one in state for part in shapely.get_parts(shapely.intersection(one, frame)) if part.length > 0]
+    own = near + [one for name, one in here if any(n in name for n in named)]
+    beds = beds + [b for f in json.loads((OUT / "beds.json").read_text())["features"] if (b := shape(f["geometry"])).intersects(frame)]
+    others = [one for name, one in here if not any(n in name for n in named)] + [shapely.LineString([(p["lon"], p["lat"]) for p in e["geometry"]]) for e in elements(slug) if e["type"] == "way" and e.get("tags", {}).get("waterway") == "river" and len(e["geometry"]) > 1]
+    return own, beds, others
+
+
+def share_out(slug: str, size: tuple, frame: rasterio.Affine) -> np.ndarray:
+    """How far each piece of ground is from the gauge, as a share of the way to the end of what is worked out."""
+    rows, cols = np.indices(size)
+    return np.hypot((frame.c + (cols + 0.5) * frame.a - SPOTS[slug]["lon"]) / (BEYOND[0] - 0.006), (frame.f + (rows + 0.5) * frame.e - SPOTS[slug]["lat"]) / (BEYOND[1] - 0.006))
+
+
+def ends(slug: str, rivers: np.ndarray, frame: rasterio.Affine, cms: list[int]) -> np.ndarray:
+    """How much more the river has to rise to wet a piece of ground, towards the end of what is worked out. The flood does not stop on a line:
+    past the town it goes down along the terrain, the land far from the river first, until it is all inside the bed."""
+    t = np.clip((share_out(slug, rivers.shape, frame) - WHOLE) / (1 - WHOLE), 0, 1)
+    away = distance_transform_edt(~rivers) * 0.029
+    return (cms[-1] - cms[0] + 300) * t**1.4 * (0.75 + away / 0.9)
+
+
+def wetted(level: np.ndarray, plain: np.ndarray, cm: float, river: np.ndarray) -> np.ndarray:
+    """The land under water at a level. The way of the water from the river is that of the terrain: a road that the radar saw dry, or a town
+    where it is blind, does not cut off what is behind."""
+    return joined((level <= cm) | (plain <= cm), river) & ((level <= cm) | river)
 
 
 def levels(slug: str) -> list[int]:
@@ -117,42 +161,64 @@ def levels(slug: str) -> list[int]:
 def exam(slug: str) -> list[dict]:
     """Shared land over land of either: 1 is the same water. The river itself counts in both."""
     built = shapely.centroid(buildings(slug))
-    level, river, frame = reached(slug, built)
+    level, river, frame, plain = reached(slug, built)
     rows, size = [], level.shape
-    alike = lambda a, b: round(float((a & b).sum() / (a | b).sum()), 3)
+    core = share_out(slug, size, frame) <= WHOLE  # past it the flood goes back into its bed on purpose
+    alike = lambda a, b: round(float((a & b & core).sum() / ((a | b) & core).sum()), 3)
     seen, peak = flooded(box_of(slug)), last(slug)
     if seen and slug in EAST:
         water = joined(features.rasterize(seen, out_shape=size, transform=frame) > 0, river)
-        rows.append({"place": slug, "against": "satellites of May 2024", "level": peak, "alike": alike(joined(level <= peak, river), water)})
+        rows.append({"place": slug, "against": "satellites of May 2024", "level": peak, "alike": alike(wetted(level, plain, peak, river), water)})
     if (name := next((n for s, (n, *_) in PLACES.items() if s == slug), None)) and name in TOWNS and TOWNS[name][5]:
         for path in sorted((ROOT / "manchas" / TOWNS[name][5]).glob("*.json"), key=lambda p: int(p.stem)):
             drawn, cm = land(path), int(path.stem)
             if cm % 100 == 0 and cm >= SPOTS[slug]["flood"]:
                 inside = features.rasterize([shapely.buffer(shapely.envelope(drawn), -0.003)], out_shape=size, transform=frame) > 0
-                a, b = joined(level <= cm, river) & inside, (features.rasterize([drawn], out_shape=size, transform=frame) > 0) & inside
+                a, b = wetted(level, plain, cm, river) & inside, (features.rasterize([drawn], out_shape=size, transform=frame) > 0) & inside
                 at = cells(built, frame, size)
                 rows.append({"place": slug, "against": "outline of the Survey", "level": cm, "alike": alike(a, b), "buildings": int(a[at].sum()), "buildings_there": int(b[at].sum())})
     return rows
 
 
+def exam_radar(slug: str) -> list[dict]:
+    """Each flood that the radar saw, against the water drawn without that day: how much is the same land, and how many times too large."""
+    built, rows = shapely.centroid(buildings(slug)), []
+    _, river, frame, plain = reached(slug, built, "all")
+    seen = radar.scenes(slug)
+    at, count = cells(built, frame, plain.shape), np.zeros(plain.shape, "float32")
+    np.add.at(count, at, 1)
+    town = binary_dilation(gaussian_filter(count, 5) * 2 * np.pi * 25 > CLOSE, ALL, 4)
+    spot = 0.0309 * 0.0269
+    same = lambda a, b: round(float((a & b).sum() / max(1, (a | b).sum())), 3)
+    for day, cm, _, water, dark in seen:
+        if len(seen) < 2:
+            continue
+        see, level = ~dark & ~town & (share_out(slug, plain.shape, frame) <= WHOLE), reached(slug, built, day)[0]
+        old, new, real = joined(plain <= cm, river) & see, wetted(level, plain, cm, river) & see, water & see
+        rows.append({"place": slug, "day": day, "level": cm, "km2_seen": round(real.sum() * spot, 1), "km2_before": round(old.sum() * spot, 1), "km2": round(new.sum() * spot, 1), "alike_before": same(old, real), "alike": same(new, real),
+                     "times_before": round(float(old.sum() / max(1, real.sum())), 2), "times": round(float(new.sum() / max(1, real.sum())), 2), "days": len(seen)})
+    return rows
+
+
 def place(slug: str) -> tuple[str, dict]:
-    box, folder = box_of(slug), OUT / slug
-    frame_line = shapely.boundary(shapely.box(*box))
+    folder = OUT / slug
     built = buildings(slug)
-    level, river, frame = reached(slug, shapely.centroid(built))
-    fine, small = zoom(gaussian_filter(np.clip(level, -3000, 9000), 0.8), FINER, order=1), frame * frame.scale(1 / FINER)
+    level, river, frame, plain = reached(slug, shapely.centroid(built))
+    finer = lambda one: zoom(gaussian_filter(np.clip(one, -3000, 9000), 0.8), FINER, order=1)
+    fine, bare, small = finer(level), finer(plain), frame * frame.scale(1 / FINER)
+    if radar.scenes(slug):
+        level, way = radar.ditches(level, river, levels(slug))
+        fine = np.minimum(finer(level), np.kron(way, np.ones((FINER, FINER), "float32")))
     wide = np.kron(river, np.ones((FINER, FINER), bool))
     below, shapes = shapely.Polygon(), {}
     for old in folder.glob("*.json"):
         if old.stem.isdigit():
             old.unlink()
     for cm in levels(slug):
-        wet = joined(fine <= cm, wide)
+        wet = wetted(fine, bare, cm, wide)
         found = shapely.make_valid(shapely.union_all([shape(g) for g, v in features.shapes(wet.astype("uint8"), mask=wet, transform=small) if v]))
         shapes[cm] = below = tidy(shapely.union(smooth(found, 14 * METRE), below))
-        # Where the calculation ends the water goes on: that side gets no shore.
-        edge, side = shapely.boundary(below), shapely.buffer(frame_line, 25 * METRE)
-        write(folder / f"{cm}.json", [(below, {"g": 1}), (shapely.difference(edge, side), {"l": "guess"}), (shapely.intersection(edge, side), {"l": "end"})])
+        write(folder / f"{cm}.json", [(shapely.simplify(below, 6 * METRE), {"g": 1})])
     trees = {cm: shapely.STRtree(shapely.get_parts(one)) for cm, one in shapes.items()}
 
     def first(things: np.ndarray) -> np.ndarray:
@@ -183,19 +249,32 @@ def place(slug: str) -> tuple[str, dict]:
     of = lambda kind, cm: sum(1 for (_, f), m in zip(spots, marks) if f["k"] == kind and 0 < m <= cm)
     steps = [[cm, int(((wet > 0) & (wet <= cm)).sum()), of("school", cm), of("health", cm)] for cm in shapes]
     print(f"{slug}: {len(shapes)} levels, buildings {' '.join(f'{s[0]}:{s[1]}' for s in steps)}, {sum(p.stat().st_size for p in folder.glob('*.json')) // 1000} kB", flush=True)
-    return slug, {"from": slug, "levels": list(shapes), "guess": True, "steps": steps}
+    return slug, {"from": slug, "levels": list(shapes), "guess": True, "steps": steps, "seen": floods_seen(slug), "may": slug in EAST}
+
+
+def floods_seen(slug: str) -> int:
+    """How many different floods the radar saw there: two passes in the same fortnight are one."""
+    days = sorted(date.fromisoformat(one[0]) for one in radar.scenes(slug))
+    return sum(i == 0 or (day - days[i - 1]).days > 15 for i, day in enumerate(days))
+
+
+def as_drawn(slug: str) -> list:
+    """The highest water of a place as the screen draws it, from the picture of pipeline/depth.py."""
+    red = np.asarray(Image.open(OUT / slug / "depth.webp").convert("RGB"))[..., 0]
+    wet = binary_opening(red <= 250, structure=ALL)
+    return [shapely.make_valid(shapely.simplify(shape(g), 25 * METRE)) for g, _ in features.shapes(wet.astype("uint8"), mask=wet, transform=from_bounds(*wide_box_of(slug), red.shape[1], red.shape[0]))]
 
 
 def limits() -> None:
     """The municipality of each place, and the piece of the map that stays in the light with it: all of its water too.
+    Run it after pipeline/depth.py.
     Where a river is the border its banks already show it, and the official line would only cut the water."""
     rows, beds = [], [shape(f["geometry"]) for f in json.loads((OUT / "beds.json").read_text())["features"]]
-    drawn = json.loads(DRAWN.read_text())
     for slug, spot in SPOTS.items():
         whole = shapely.make_valid(shapely.union_all([shape(f["geometry"]) for f in json.loads(Path(f"data/places/limites/{spot['town']}.json").read_text())["features"]]))
         rows.append((shapely.simplify(whole, 12 * METRE), {"s": slug}))
-        d, frame = drawn[slug], shapely.box(*box_of(slug)).buffer(0.03)
-        water = [shape(f["geometry"]) for f in json.loads((OUT / d["from"] / f"{d['levels'][-1]}.json").read_text())["features"] if f["geometry"]["type"].endswith("Polygon")] + [shapely.intersection(b, frame) for b in beds if b.intersects(frame)]
+        frame = shapely.box(*wide_box_of(slug)).buffer(0.03)
+        water = as_drawn(slug) + [shapely.intersection(b, frame) for b in beds if b.intersects(frame)]
         lit = shapely.union_all([whole] + [shapely.make_valid(w) for w in water]).buffer(0.0004)
         lit = shapely.simplify(shapely.union_all([shapely.Polygon(p.exterior) for p in shapely.get_parts(lit)]), 15 * METRE)
         rivers = [shapely.LineString([(p["lon"], p["lat"]) for p in e["geometry"]]) for e in elements(slug) if e["type"] == "way" and e.get("tags", {}).get("waterway") == "river" and len(e["geometry"]) > 1]

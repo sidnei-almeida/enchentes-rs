@@ -1,7 +1,6 @@
 "use client";
 
-import { Children, useEffect, useRef, useState } from "react";
-import { Num } from "./Num";
+import { useEffect, useRef, useState } from "react";
 
 /** The size of a box, and how many pixels there are in one sixteenth of a rem: drawings grow with the screen like the text does. */
 export function useSize<T extends HTMLElement>(): [React.RefObject<T | null>, { width: number; height: number; unit: number }] {
@@ -14,9 +13,6 @@ export function useSize<T extends HTMLElement>(): [React.RefObject<T | null>, { 
   }, []);
   return [ref, size];
 }
-
-/** From one light to the next, in whole pixels: 5 on most screens and 6 on the large ones, as in the style sheet. */
-export const pitch = (unit: number) => (unit > 1.12 ? 6 : 5);
 
 /** A list that scrolls with a bar of our own, the same in every browser. */
 export function Scroll({ children, className = "" }: { children: React.ReactNode; className?: string }) {
@@ -46,4 +42,7 @@ export function spread<T extends { y: number }>(labels: T[], gap: number, end: n
   return out;
 }
 
-export const Fact = ({ label, children, note, big, runs }: { label: string; runs?: boolean; children: React.ReactNode; note?: React.ReactNode; big?: boolean }) => <div className={`fact ${big ? "big" : ""}`}><dt>{label}</dt><dd>{big ? <Num runs={runs}>{Children.toArray(children).join("")}</Num> : children}</dd>{note && <p>{note}</p>}</div>;
+/** A piece of the board: a title and one thing told. Hairlines part them, not boxes. */
+export const Card = ({ title, note, wide, className = "", children }: { title?: string; note?: React.ReactNode; wide?: boolean; className?: string; children: React.ReactNode }) => <section className={`card ${wide ? "wide" : ""} ${className}`}>{title && <h3>{title}{note && <small>{note}</small>}</h3>}{children}</section>;
+
+export const Fact = ({ label, children, note, big }: { label: string; children: React.ReactNode; note?: React.ReactNode; big?: boolean }) => <div className={`fact ${big ? "big" : ""}`}><dt>{label}</dt><dd>{children}</dd>{note && <p>{note}</p>}</div>;

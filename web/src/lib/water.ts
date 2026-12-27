@@ -5,7 +5,7 @@ import type { Grade } from "./risk";
 /** All the water of the map, on a canvas of its own: the map itself is never drawn again for it.
  * From far the rivers are ribbons; in a town the water has the shape of the land and rises over it, coming from where the river comes. */
 
-type Fact = { box: number[]; base: number; top: number; size: number[]; metres: number; cut: number[] };
+type Fact = { box: number[]; base: number; top: number; size: number[]; metres: number };
 export const FACTS = DEPTH as Record<string, Fact>;
 /** From this zoom on the water lies under the streets and the buildings; before it, over the land. */
 export const UNDER = 10.3;
@@ -46,7 +46,7 @@ void main() {
 const FLOOD = [`${HEAD}
 in vec2 at; uniform vec4 where_; uniform vec2 view; out vec2 uv;
 void main() { uv = at; vec2 p = where_.xy + at * where_.zw; gl_Position = vec4(p.x / view.x * 2. - 1., 1. - p.y / view.y * 2., 0, 1); }`, `${HEAD}
-in vec2 uv; uniform sampler2D depth, arrive, noise, bank; uniform float hist[${PAST}]; uniform float lag, rem, time, fade, span, next, tile, ahead; uniform vec2 metres; uniform vec4 cut; out vec4 color;
+in vec2 uv; uniform sampler2D depth, arrive, noise, bank; uniform float hist[${PAST}]; uniform float lag, rem, time, fade, span, next, tile, ahead; uniform vec2 metres; out vec4 color;
 float level(float ago) { float i = clamp((ago + ${STEP} - rem) / ${STEP}, 0., ${PAST - 2}.); int k = int(i); return mix(hist[k], hist[k + 1], fract(i)); }
 float line(vec2 p, vec2 way, float reach) { float n = 0.; for (int i = -3; i <= 3; i++) n += texture(noise, p + way * (float(i) * reach)).r; return n / 7.; }
 // The land between two spots, as a smooth surface (a cubic spline in four readings).
@@ -76,11 +76,10 @@ void main() {
   if (next > 0.) { // where the forecast says the water can go: lines that walk from the shore to the limit
     float n2 = next, e = (n2 - z) / slope, in_ = smoothstep(-.7, .7, e) * (1. - wet), room = clamp((z - now) / max(n2 - now, .001), 0., 1.);
     float steps = room * 5. - time * .32, wave = pow(fract(steps), 5.) * smoothstep(0., 1.5, d + 400.);
-    float b = in_ * (.17 + .42 * wave * (1. - .55 * room) + .75 * smoothstep(1.9, .3, abs(e - .8))) * ahead; out_ += vec4(vec3(.93, .2, .19) * b, b) * (1. - a);
+    float b = in_ * (.17 + .42 * wave * (1. - .55 * room) + .75 * smoothstep(1.9, .3, abs(e - .8))) * ahead; out_ += vec4(vec3(1., .2, .27) * b, b) * (1. - a);
   }
-  vec2 rim = smoothstep(cut.xy, cut.xy + .06, uv) * smoothstep(cut.zw, cut.zw - .06, uv); float kept = mix(rim.x * rim.y, 1., bed);
-  // What we know ends at the edge of the picture: the water fades there, it is not cut.
-  vec2 end = smoothstep(vec2(0), vec2(.06), uv) * smoothstep(vec2(1), vec2(.94), uv); color = out_ * kept * fade * end.x * end.y;
+  // The flood is back in its bed before the picture ends, and there the bed becomes the river of the state.
+  vec2 end = smoothstep(vec2(0), vec2(.03), uv) * smoothstep(vec2(1), vec2(.97), uv); color = out_ * fade * end.x * end.y;
 }`];
 const WAVE = [`${HEAD}
 in vec2 at; uniform vec4 where_; uniform vec2 view; out vec2 uv;
@@ -88,11 +87,11 @@ void main() { uv = at * 2. - 1.; vec2 p = where_.xy + uv * where_.z; gl_Position
 in vec2 uv; uniform float time, fade, rings, radius; uniform vec3 ink; out vec4 color;
 void main() { // a stone in the water: rings that open, get thinner and die
   float r = length(uv); if (r > 1.) discard; float a = 0.;
-  for (int i = 0; i < 3; i++) { if (float(i) >= rings) break; float t = fract(time / 6.4 + float(i) / rings), at = 1. - pow(1. - t, 1.7), thick = mix(5., 3., t) / radius, far = (r - at) / thick;
-    a += exp(-far * far) * (1. - t) * smoothstep(0., .08, t) * .8 + .1 * step(r, at) * (1. - t) * (r / at); }
+  for (int i = 0; i < 3; i++) { if (float(i) >= rings) break; float t = fract(time / 6.4 + float(i) / rings), at = 1. - pow(1. - t, 1.7), thick = .72 / radius, far = (r - at) / thick;
+    a += exp(-far * far) * (1. - t) * smoothstep(0., .08, t); }
   a = min(a, 1.) * fade; color = vec4(ink * a, a);
 }`];
-const INKS: Partial<Record<Grade, [number[], number, number]>> = { flood: [[1, 0.44, 0.42], 3, 58], alarm: [[1, 0.44, 0.42], 2, 44], attention: [[0.94, 0.58, 0.2], 1, 32] };
+const INKS: Partial<Record<Grade, [number[], number, number]>> = { flood: [[1, 0.24, 0.31], 2, 46], alarm: [[1, 0.24, 0.31], 1, 34], attention: [[0.94, 0.58, 0.2], 1, 26] };
 
 /** A line without the bends that nobody can see (Douglas and Peucker). */
 function simpler(line: number[][], rough: number): number[][] {
@@ -258,7 +257,7 @@ export class Water {
       if (!p.maps) { if (!p.asked) this.load(p); continue; }
       const { use, at } = this.flood; gl.useProgram(use); [...p.maps, this.noise].forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); }); gl.uniform1i(at.depth, 0); gl.uniform1i(at.arrive, 1); gl.uniform1i(at.bank, 2); gl.uniform1i(at.noise, 3);
       gl.uniform4f(at.where_, x, y, wide, tall); gl.uniform2f(at.view, w, h); gl.uniform1fv(at.hist, p.past); gl.uniform1f(at.lag, p.filled ? 0.9 : 2.7); gl.uniform1f(at.rem, this.rem); gl.uniform1f(at.time, time); gl.uniform1f(at.fade, p.fade);
-      gl.uniform1f(at.span, fact.top - fact.base); gl.uniform1f(at.next, p.next); gl.uniform1f(at.ahead, p.ahead); gl.uniform1f(at.tile, 3600 * 2 ** Math.max(-3, Math.round(13 - zoom))); gl.uniform2f(at.metres, fact.size[0] * fact.metres, fact.size[1] * fact.metres); gl.uniform4fv(at.cut, fact.cut);
+      gl.uniform1f(at.span, fact.top - fact.base); gl.uniform1f(at.next, p.next); gl.uniform1f(at.ahead, p.ahead); gl.uniform1f(at.tile, 3600 * 2 ** Math.max(-3, Math.round(13 - zoom))); gl.uniform2f(at.metres, fact.size[0] * fact.metres, fact.size[1] * fact.metres);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
     const calm = 1 - Math.min(1, Math.max(0, (zoom - 9.2) / 1));

@@ -5,7 +5,8 @@ import { isRelief, stepAt } from "@/lib/risk";
 import type { Film, Flood, Place } from "@/lib/types";
 import { curve, River } from "./chart";
 import { Ruler } from "./Ruler";
-import { Fact, Scroll, useSize } from "./ui";
+import { Card, Fact, Scroll, useSize } from "./ui";
+import { Who, type Towns } from "./Who";
 
 const HOUR = 3_600_000, MONTH = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "America/Sao_Paulo" });
 export const monthOf = (f: Flood) => MONTH.format(f.top);
@@ -64,26 +65,29 @@ export function PastChart({ film, place, at, title, onAt }: { film: Film; place:
 }
 
 /** `at` is the hour of the film on screen; with none, the flood is told at its peak, which marks on the walls gave when the gauge had died. */
-export function PastSide({ film: whole, flood, place, at }: { film: Film | null; flood: Flood; place: Place; at: number | null }) {
-  const things = isRelief(place) ? "Construções alcançadas" : "Casas alcançadas", film = at === null ? null : whole, hour = at ?? 0, seen = film ? lastSeen(film, hour) : null, came = film ? film.came[hour] : null, when = film ? startOf(film) + hour * HOUR : flood.top, mute = film !== null && came === null, cm = film ? (seen?.cm ?? null) : flood.peak, step = cm === null ? null : stepAt(place, cm), high = film?.high[hour] ?? null, middle = film?.middle[hour] ?? null, rank = [...place.floods].sort((a, b) => b.peak - a.peak).findIndex((f) => f.start === flood.start) + 1;
+export function PastSide({ film, flood, place, at, towns }: { film: Film | null; flood: Flood; place: Place; at: number | null; towns: Towns }) {
+  // With no hour chosen, the film stands at the highest that the gauge measured.
+  const things = isRelief(place) ? "Construções alcançadas" : "Casas alcançadas", hour = film ? (at ?? topOf(film)) : 0, seen = film ? lastSeen(film, hour) : null, came = film ? film.came[hour] : null, when = film ? startOf(film) + hour * HOUR : flood.top, mute = at !== null && film !== null && came === null, cm = at === null ? flood.peak : (seen?.cm ?? null), step = cm === null ? null : stepAt(place, cm);
+  const high = film?.high[hour] ?? null, middle = film?.middle[hour] ?? null, rank = [...place.floods].sort((a, b) => b.peak - a.peak).findIndex((f) => f.start === flood.start) + 1, clock = `${dayOf(when)}, ${hourOf(when)}`;
+  const said: [string, "observation" | "attention" | "alarm"][] = [["Observação", "observation"], ["Atenção", "attention"], ["Alarme", "alarm"]];
   return (
     <>
-      <header><div><h2>{place.name}</h2><p>{film ? momentOf(when) : `Pico em ${dateOf(flood.top)}`}</p></div></header>
-      <div className="stand">
-        <Ruler place={place} cm={cm} mute={mute} />
-        <Scroll>
-          <dl>
-            <Fact label="Pico desta enchente" big note={rank === 1 ? `A maior das ${place.floods.length} no registro` : `${rank}ª maior das ${place.floods.length} no registro`}>{metres(flood.peak)}</Fact>
-            {film && (mute
-              ? <Fact label="Rio nesta hora" note={seen ? `A régua parou de enviar. A última leitura foi ${metres(seen.cm)}, às ${hourOf(seen.at)}.` : "A régua ainda não enviava leitura."}>régua muda</Fact>
-              : <Fact label="Rio nesta hora" note={came! >= place.flood ? `${metres(came! - place.flood)} acima da inundação` : when < flood.start ? `${span((flood.start - when) / HOUR)} até inundar` : "Abaixo da inundação"}>{metres(came!)}</Fact>)}
-            {film && <Fact label="A previsão feita 12 horas mais cedo" note={middle === null ? undefined : `Provável ${metres(middle)}`}>{high === null ? "sem previsão" : `até ${metres(Math.max(high, middle ?? 0))}`}</Fact>}
-            {place.steps.length > 0 && <Fact label={mute ? `${things} na última leitura` : film ? `${things} nesta hora` : `${things} no pico`} note={step?.homeHigh ? `${isRelief(place) ? "Estimadas pelo relevo" : `Mais provável: ${count(step.home)}`}${mute ? ". A água pode ter subido mais." : ""}` : undefined}>{step?.homeHigh ? `até ${count(step.homeHigh)}` : mute ? "não dá para saber" : "nenhuma"}</Fact>}
-            {flood.attention !== null && <Fact label="Antecedência do alarme" note={`Atenção com ${span(flood.attention)} de antecedência${flood.observation === null ? "" : `, observação com ${span(flood.observation)}`}.`}>{flood.alarm === null ? "não a tempo" : span(flood.alarm)}</Fact>}
-          </dl>
-          <p className="hint">{whole ? "Aperte Assistir para ver hora a hora. Cada ano foi previsto só com o que o modelo aprendeu nos anos anteriores." : "Desta enchente há o pico, sem a previsão hora a hora."}</p>
-        </Scroll>
-      </div>
+      <Who place={place} towns={towns} line={at !== null ? momentOf(when) : `Pico em ${dateOf(flood.top)}`} />
+      <Scroll>
+        <div className="cards town">
+          <Ruler place={place} cm={cm} name={at === null ? "Pico" : mute ? "Última leitura" : "Nesta hora"} mute={mute} />
+          <Card title="Pico desta enchente"><dl><Fact label={rank === 1 ? `A maior das ${place.floods.length} no registro` : `${rank}ª maior das ${place.floods.length} no registro`} big>{metres(flood.peak)}</Fact><Fact label="Acima do nível de inundação">{metres(flood.peak - place.flood)}</Fact></dl></Card>
+          <Card title={at === null ? "O que a régua mediu" : "Rio nesta hora"} note={film ? clock : undefined}>{!film ? <p className="hint">Desta enchente há só o pico, sem as horas.</p> : <dl>
+            <Fact label={mute ? (seen ? `Parou de enviar às ${hourOf(seen.at)}` : "Ainda não enviava leitura") : came! >= place.flood ? `${metres(came! - place.flood)} acima da inundação` : when < flood.start ? `${span((flood.start - when) / HOUR)} até inundar` : "Abaixo da inundação"} big>{mute ? "régua muda" : metres(came!)}</Fact>
+            {mute && seen && <Fact label="Última leitura">{metres(seen.cm)}</Fact>}
+            {at === null && flood.peak - came! > 30 && <p className="hint">A régua parou antes do pico. Ele foi medido depois, pelas marcas da água.</p>}
+          </dl>}</Card>
+          <Card title="Previsto 12 horas antes" note={film ? clock : undefined}>{!film || high === null ? <p className="hint">{film ? "Não havia previsão para esta hora." : "Não há previsão hora a hora desta enchente."}</p> : <dl><Fact label="Podia chegar a" big>{metres(Math.max(high, middle ?? 0))}</Fact>{middle !== null && <Fact label="Provável">{metres(middle)}</Fact>}</dl>}</Card>
+          <Card title={mute ? `${things} na última leitura` : at !== null ? `${things} nesta hora` : `${things} no pico`}><dl><Fact label={step?.homeHigh ? `${isRelief(place) ? "Estimadas pelo relevo" : `Mais provável: ${count(step.home)}`}${mute ? ". Pode ter subido mais" : ""}` : "Nenhuma no nível desta hora"} big>{step?.homeHigh ? `até ${count(step.homeHigh)}` : mute ? "não dá para saber" : "nenhuma"}</Fact>{step?.homeHigh ? <div className="pair"><Fact label="Escolas">{step.schoolHigh ? `até ${count(step.schoolHigh)}` : "nenhuma"}</Fact><Fact label="Unidades de saúde">{step.healthHigh ? `até ${count(step.healthHigh)}` : "nenhuma"}</Fact></div> : null}</dl></Card>
+          <Card title="Antecedência de cada aviso">{new Date(flood.start).getFullYear() < 2021 ? <p className="hint">Os avisos foram testados nas enchentes a partir de 2021.</p> : <table className="record"><tbody>{said.map(([name, key]) => <tr key={key}><th scope="row"><i className={key} />{name}</th><td>{flood[key] === null ? (place.scores[key] ? "não a tempo" : "não existe aqui") : span(flood[key]!)}</td></tr>)}</tbody></table>}</Card>
+          <Card title="Como ler"><p className="hint">{film ? "Aperte Assistir, no mapa, para ver hora a hora, ou arraste no gráfico. Cada ano foi previsto só com o que o modelo aprendeu nos anos anteriores." : "Desta enchente há o pico, sem a previsão hora a hora."}</p></Card>
+        </div>
+      </Scroll>
     </>
   );
 }

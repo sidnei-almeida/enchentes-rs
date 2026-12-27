@@ -66,9 +66,11 @@ export function stepAt(p: Place, cm: number): Step | null {
 }
 /** How far a level is on the way from a common day (0) to the flood level (1). */
 export const share = (p: Place, cm: number) => (cm - p.usual) / (p.flood - p.usual);
-type Drawn = { from: string; levels: number[]; guess: boolean; steps?: number[][] };
+type Drawn = { from: string; levels: number[]; guess: boolean; steps?: number[][]; /** Floods that the radar saw there, and whether the satellites of May 2024 did. */ seen?: number; may?: boolean };
 /** The water that was drawn for a place, level by level, and whether the terrain had to say where it goes. */
 export const drawnOf = (p: Place) => (DRAWN as Record<string, Drawn>)[p.slug] ?? null;
+/** Who checked the water that was drawn. */
+export const seenOf = (p: Place) => ({ radar: drawnOf(p)?.seen ?? 0, may: drawnOf(p)?.may ?? false });
 /** The file with the water at a level: the next one drawn above it, because showing too little would be the dangerous mistake. */
 export function waterAt(p: Place, cm: number): string | null {
   const d = drawnOf(p);

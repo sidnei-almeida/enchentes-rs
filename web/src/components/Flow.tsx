@@ -38,8 +38,8 @@ export function Flow({ hours, forecast, flood, alert, now, name }: { hours: Hour
           {said.length > 0 && <><path className="most" d={curve(up)} /><path className="told" d={curve([...from, ...said].map((p) => ({ x: x(p.at), y: y(p.cm) })))} /></>}</g>
           {[[flood, "Inundação", "flood"], [alert, "Alerta", "alert"]].map(([v, text, kind]) => v !== null && (v as number) < high && (v as number) > low && <g key={kind} className={`limit ${kind}`}><line x1={pad.l} x2={width - pad.r} y1={y(v as number)} y2={y(v as number)} /><text x={pad.l + 6 * unit} y={y(v as number) - 6 * unit}>{text} {metres(v as number, false)}</text></g>)}
           <g className="now-line"><line x1={x(now)} x2={x(now)} y1={pad.t - 4 * unit} y2={bottom} /><text x={x(now) + 6 * unit} y={pad.t + 5 * unit}>agora</text></g>
-          {peak && x(peak.at) - x(now) > 60 * unit && <g className={`peak ${peak.high < flood ? "calm" : ""}`}><circle cx={x(peak.at)} cy={y(peak.high)} r={3.4 * unit} /><text x={x(peak.at)} y={Math.max(11 * unit, y(peak.high) - 9 * unit)} textAnchor={x(peak.at) > width - 70 * unit ? "end" : "middle"}>até {metres(peak.high)}</text></g>}
-          {last && <><circle className="here" cx={x(last.at)} cy={y(last.cm)} r={4.2 * unit} /><text className="here-text" x={x(last.at) - 9 * unit} y={y(last.cm) - 9 * unit} textAnchor="end">{metres(last.cm)}</text></>}
+          {peak && x(peak.at) - x(now) > 60 * unit && <g className={`peak ${peak.high < flood ? "calm" : ""}`}><circle cx={x(peak.at)} cy={y(peak.high)} r={2.8 * unit} /><text x={x(peak.at)} y={Math.max(11 * unit, y(peak.high) - 9 * unit)} textAnchor={x(peak.at) > width - 70 * unit ? "end" : "middle"}>até {metres(peak.high)}</text></g>}
+          {last && <><circle className="here" cx={x(last.at)} cy={y(last.cm)} r={3.2 * unit} /><text className="here-text" x={x(last.at) - 9 * unit} y={y(last.cm) - 9 * unit} textAnchor="end">{metres(last.cm)}</text></>}
           {at && <g className="cross"><line x1={x(at.at)} x2={x(at.at)} y1={pad.t} y2={bottom} /><circle cx={x(at.at)} cy={y(at.cm)} r={3.5 * unit} /></g>}
         </svg>
       )}
@@ -62,7 +62,7 @@ export function Small({ hours, forecast, flood, usual, now }: { hours: Hour[]; f
           <River dots={dotsOf(seen, x, y)} bottom={height} width={width} flood={y(flood)} unit={unit} thick={1.6} />
           <line className="limit" x1={0} x2={width} y1={y(flood)} y2={y(flood)} />
           {forecast && <path className="told" d={curve([...(forecast.hour - last.at < 6 * HOUR ? [{ x: x(last.at), y: y(last.cm) }] : []), ...forecast.ahead.map((a) => ({ x: x(forecast.hour + a.h * HOUR), y: y(a.high) })).filter((d) => d.x > x(last.at))])} />}
-          <circle className="here" cx={x(last.at)} cy={y(last.cm)} r={2.6 * unit} />
+          <circle className="here" cx={x(last.at)} cy={y(last.cm)} r={2.1 * unit} />
         </svg>
       )}
     </div>
