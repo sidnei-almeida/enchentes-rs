@@ -1,7 +1,7 @@
 """Gathers what the simulation needs around each place: terrain, buildings, streets, services and the border of its municipality.
 
 Everything is open: ANADEM (UFRGS and ANA), Microsoft and Google building outlines, OpenStreetMap and IBGE. A file that is there is not asked again.
-data/places/spots.json has the places, from the database. Run: python -m pipeline.around [spots | ground | streets | borders | buildings]
+data/places/spots.json has the places, from the database. Run: python -m pipeline.around [spots | names | ground | streets | borders | buildings]
 The borders come in a format that needs one more library: uv run --with pyshp python -m pipeline.around borders
 The buildings of the western border come from a set that needs two more libraries: uv run --with duckdb --with s2sphere python -m pipeline.around west
 """
@@ -190,6 +190,15 @@ def west() -> None:
         print(slug, base.execute(f"select count(*) from '{out}'").fetchone(), flush=True)
 
 
+def names() -> None:
+    """Every municipality of the state with its middle, so that a search always has an answer: the ones with no forecast show the nearest places that have one."""
+    called = {str(m["id"]): m["nome"] for m in json.loads(_plain("https://servicodados.ibge.gov.br/api/v1/localidades/estados/43/municipios"))}
+    middle = {f["properties"]["codarea"]: shapely.make_valid(shape(f["geometry"])).centroid for f in json.loads(Path("data/places/borders-mid.geojson").read_text())["features"]}
+    rows = sorted([called[code], code, round(at.y, 2), round(at.x, 2)] for code, at in middle.items() if code in called)
+    Path("web/src/lib/towns.json").write_text(json.dumps(rows, ensure_ascii=False, separators=(",", ":")))
+    print(f"{len(rows)} municipalities")
+
+
 def borders() -> None:
     """The border of each municipality in full detail: the service of IBGE only gives a rough one."""
     import shapefile
@@ -217,6 +226,8 @@ def main(only: list[str]) -> None:
             print(*pool.map(ground, SPOTS), sep="\n")
     if not only or "borders" in only:
         borders()
+    if not only or "names" in only:
+        names()
     if not only or "streets" in only:
         # One at a time: the server is a volunteer's.
         for slug in SPOTS:

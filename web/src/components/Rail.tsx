@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BASINS, find, fits, type Filter } from "@/lib/filter";
+import { BASINS, find, nearTo, fits, type Filter } from "@/lib/filter";
 import { ago, hourOf } from "@/lib/format";
 import { GRADES, isFresh, levelOf, MEANS, NAMES, speedOfPlace, type Grade } from "@/lib/risk";
 import type { Place } from "@/lib/types";
@@ -19,7 +19,7 @@ type Props = { view: View; /** The ones that have something to show in this view
 
 /** The bar on the left: where to go, and what the whole panel is about. It never hides anything: a river opens to show its towns. */
 export function Rail({ view, places, grades, filter, now, made, chosen, lit, onOpen, onFilter, onChoose, onLit }: Props) {
-  const [text, setText] = useState(""), found = find(places, text).slice(0, 9);
+  const [text, setText] = useState(""), found = find(places, text).slice(0, 9), near = nearTo(places, text);
   const warned: Grade[] = Object.values(grades).filter((g) => g !== "none" && g !== "blind");
   // The river of the chosen town is open even when it is not a filter.
   const open = filter.basin ?? chosen?.basin ?? null, take = (slug: string) => { setText(""); onChoose(slug); };
@@ -40,9 +40,9 @@ export function Rail({ view, places, grades, filter, now, made, chosen, lit, onO
         {GRADES.map((g) => { const n = places.filter((p) => fits(p, grades, { ...filter, grade: g })).length, on = filter.grade === g; return <button key={g} type="button" className={`pick ${g} ${on ? "on" : ""}`} aria-pressed={on} disabled={!n && !on} onClick={() => onFilter({ ...filter, grade: on ? null : g })}><Sign grade={g} /><span>{NAMES[g]}</span><em>{n}</em><small className="tip">{MEANS[g]}</small></button>; })}
       </section>
       <section className="list" aria-label="Rios e cidades">
-        <label className="search"><Icon name="search" /><input type="text" value={text} placeholder="Buscar cidade" aria-label="Buscar cidade" autoComplete="off" spellCheck={false} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && found[0]) take(found[0].slug); if (e.key === "Escape") { e.stopPropagation(); setText(""); } }} />{text && <button type="button" aria-label="Apagar a busca" onClick={() => setText("")}><Icon name="close" /></button>}</label>
+        <label className="search"><Icon name="search" /><input type="text" value={text} placeholder="Buscar cidade" aria-label="Buscar cidade" autoComplete="off" spellCheck={false} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { const first = found[0] ?? near.find((n) => n.inside)?.some[0]; if (e.key === "Enter" && first) take(first.slug); if (e.key === "Escape") { e.stopPropagation(); setText(""); } }} />{text && <button type="button" aria-label="Apagar a busca" onClick={() => setText("")}><Icon name="close" /></button>}</label>
         <Scroll>
-          {text.trim() ? <div className="towns">{found.map(row)}{!found.length && <p className="hint">Nenhuma cidade com esse nome entre as {places.length} do painel.</p>}</div> : <>
+          {text.trim() ? <div className="towns">{found.map(row)}{near.map((n) => <div key={n.town} className="near"><p><b>{n.town}</b>{n.inside ? "A régua do município:" : "Sem previsão aqui. As réguas mais perto:"}</p>{n.some.map(row)}</div>)}{!found.length && !near.length && <p className="near"><b>Nada com esse nome</b>Nenhum município do estado se chama assim.</p>}</div> : <>
             <h2>Rio</h2>
             {Object.entries(BASINS).map(([basin, title]) => {
               const some = places.filter((p) => fits(p, grades, { basin, grade: filter.grade })), on = filter.basin === basin, worst = GRADES.find((g) => g !== "none" && g !== "blind" && some.some((p) => grades[p.slug] === g));
