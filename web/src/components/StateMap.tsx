@@ -9,6 +9,7 @@ import { unpacked } from "@/lib/packed";
 import { ALONG, built, calling, DEPTHS, CALLED, first, HEATED, heated, NOTHING, of, reachedOnly, service, STILL, STYLE } from "@/lib/mapStyle";
 import { drawnOf, GRADES, isRelief, isSpeaking, isWalled, NAMES, rareOf, waterAt, type Grade } from "@/lib/risk";
 import type { Gauge, Place } from "@/lib/types";
+import { isLight } from "@/lib/light";
 import { UNDER, Water as Moving, type Pool } from "@/lib/water";
 import { Icon } from "./Icon";
 import { Sign, Told } from "./Mark";
@@ -117,9 +118,9 @@ export function StateMap({ pins: every, gauges, now, water, heat, chosen, lit, o
   const marks = useRef(every.map(({ place }) => ({ slug: place.slug, lon: place.lon, lat: place.lat })));
 
   useEffect(() => {
-    let made: Chart, frame = 0;
+    let made: Chart, timer = 0; const light = isLight();
     try {
-      made = new Chart({ container: box.current!, style: STYLE, bounds: HOME, fitBoundsOptions: { padding: 18 }, maxBounds: EDGE, maxZoom: 16.5, dragRotate: false, touchPitch: false, pitchWithRotate: false, attributionControl: false, fadeDuration: 0 });
+      made = new Chart({ container: box.current!, style: STYLE, bounds: HOME, fitBoundsOptions: { padding: 18 }, maxBounds: EDGE, maxZoom: 16.5, dragRotate: false, touchPitch: false, pitchWithRotate: false, attributionControl: false, fadeDuration: 0, pixelRatio: Math.min(devicePixelRatio, light ? 1.5 : 2) });
     } catch { queueMicrotask(() => { setFailed(true); drawn_.current(true); }); return; }
     made.touchZoomRotate.disableRotation(); made.keyboard.disableRotation();
     made.on("style.load", () => addIcons(made));
@@ -139,7 +140,7 @@ export function StateMap({ pins: every, gauges, now, water, heat, chosen, lit, o
     const all: Record<string, HTMLElement> = {};
     for (const { slug, lon, lat } of marks.current) { all[slug] = document.createElement("div"); new Marker({ element: all[slug], anchor: "center" }).setLngLat([lon, lat]).addTo(made); }
     const place = () => {
-      frame = 0;
+      timer = 0;
       const unit = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
       const rows = [...marks.current].sort((a, b) => order.current.indexOf(a.slug) - order.current.indexOf(b.slug)).map((s) => { const text = all[s.slug].querySelector<HTMLElement>(".said"); return { ...s, hot: hot.current.has(s.slug), width: text?.offsetWidth ?? 0, height: text?.offsetHeight ?? 0 }; });
       const next = arrange(made, rows, unit);
@@ -148,7 +149,8 @@ export function StateMap({ pins: every, gauges, now, water, heat, chosen, lit, o
       setAway((old) => (old?.x === lost?.x && old?.y === lost?.y && old?.out === lost?.out ? old : lost));
       setSpots((old) => (rows.every((r) => r.slug in old && old[r.slug]?.x === next[r.slug]?.x && old[r.slug]?.y === next[r.slug]?.y) ? old : next));
     };
-    const soon = () => { frame ||= requestAnimationFrame(place); };
+    // The names go with their marks by themselves. While the map moves they look for a better side only a few times in a second.
+    const soon = () => { if (made.isMoving()) timer ||= window.setTimeout(place, 180); else { clearTimeout(timer); timer = window.setTimeout(place, 0); } };
     // The way back is offered to who dragged the map away, not while the map goes by itself from one town to another.
     let hand = false; made.on("movestart", (e) => { hand = !!e.originalEvent; }); made.on("moveend", soon);
     made.on("move", soon); made.on("resize", () => { made.setPadding(room(made)); soon(); }); box.current!.addEventListener("arrange", soon);
@@ -160,12 +162,12 @@ export function StateMap({ pins: every, gauges, now, water, heat, chosen, lit, o
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     // Where the moving water cannot run, the map draws a still one.
     const settle = () => { moving.current = null; queueMicrotask(() => setFlows(false)); };
-    try { moving.current = new Moving(made, still, settle); queueMicrotask(() => setFlows(true)); } catch (e) { console.warn("Water without movement:", e); }
+    try { moving.current = new Moving(made, still, light, settle); queueMicrotask(() => setFlows(true)); } catch (e) { console.warn("Water without movement:", e); }
     // Around the state the page shows its points; on the way to a town they give place to the land.
     const dots = document.createElement("div"); dots.className = "dots"; made.getCanvasContainer().prepend(dots);
     const open = () => dots.style.setProperty("--far", String(Math.min(1, Math.max(0, UNDER - 0.1 - made.getZoom())))); made.on("zoom", open); open();
     map.current = made; queueMicrotask(() => setHolders(all));
-    return () => { moving.current?.stop(); moving.current = null; map.current = null; cancelAnimationFrame(frame); setReady(false); made.remove(); };
+    return () => { moving.current?.stop(); moving.current = null; map.current = null; clearTimeout(timer); setReady(false); made.remove(); };
   }, []);
 
   // The names find their places again when a level, a warning or a panel changes.
@@ -175,10 +177,12 @@ export function StateMap({ pins: every, gauges, now, water, heat, chosen, lit, o
     box.current?.dispatchEvent(new Event("arrange"));
   }, [pins, chosen, holders, ready, stand, only]);
 
-  const own = useMemo(() => new Set(every.map((p) => p.place.gauge)), [every]);
+  const written = useRef(""), own = useMemo(() => new Set(every.map((p) => p.place.gauge)), [every]);
   useEffect(() => {
-    if (!map.current || !ready) return;
+    if (!map.current || !ready) { written.current = ""; return; }
     const features = gauges.filter((g) => !own.has(g.code)).map((g) => { const on = isSpeaking(g, now), r = on ? rareOf(g) : -1, way = !on ? "mute" : g.speed === null || Math.abs(g.speed) < 1.5 ? `still${r}` : g.speed > 0 ? `up${r}` : `down${r}`; return { type: "Feature" as const, properties: { code: g.code, r, icon: way, said: on && g.marks ? signed(g.last![1] - g.marks[0]) : "" }, geometry: { type: "Point" as const, coordinates: [g.lon, g.lat] } }; });
+    // The clock alone changes nothing on the map.
+    const same = JSON.stringify(features); if (same === written.current) return; written.current = same;
     (map.current.getSource("gauges") as GeoJSONSource).setData({ type: "FeatureCollection", features });
   }, [gauges, own, now, ready]);
   useEffect(() => {
@@ -221,15 +225,24 @@ export function StateMap({ pins: every, gauges, now, water, heat, chosen, lit, o
     if (rivers) { range(true); return; }
     const later = setTimeout(() => range(false), 700); return () => clearTimeout(later);
   }, [rivers, ready, flows]);
-  // Where the warnings are, and the municipality of the chosen place: a town is more than the point of its gauge.
-  const calls = useMemo(() => (warnings ? pins.filter((p) => HOT.includes(p.grade)).map((p) => ({ slug: p.place.slug, lon: p.place.lon, lat: p.place.lat, grade: p.grade })) : []), [pins, warnings]);
-  useEffect(() => { if (ready) moving.current?.warn(calls); }, [calls, ready, flows]);
-  const warm = heat ? heat.of.map(([s, n]) => `${s} ${n.toFixed(2)}`).join() : null, called = warnings ? pins.filter((p) => HOT.includes(p.grade)).map((p) => `${p.place.slug} ${p.grade}`).join() : "";
+  // Where the warnings are, or how strong each municipality is in what the whole state shows: a town is more than the point of its gauge.
+  const tints = heat ? heat.of.map(([s, n]) => `${s} ${heated(n).replaceAll(" ", "")}`).join(" ") : warnings ? pins.flatMap((p) => { const c = calling(p.grade); return c ? [`${p.place.slug} ${c.replaceAll(" ", "")}`] : []; }).join(" ") : "", warm = heat !== null, painted = useRef(new Map<string, string>());
   useEffect(() => {
-    if (!map.current || !ready) return;
-    const color = warm !== null ? heated(warm ? warm.split(",").map((one) => { const [s, n] = one.split(" "); return [s, Number(n)]; }) : []) : calling(called ? called.split(",").map((one) => one.split(" ") as [string, Grade]) : []);
-    map.current.setPaintProperty("called", "fill-color", color); map.current.setPaintProperty("called", "fill-opacity", warm !== null ? HEATED : CALLED); map.current.setPaintProperty("called-edge", "line-color", color);
-  }, [called, warm, ready]);
+    const m = map.current; if (!m || !ready) { painted.current.clear(); return; }
+    const next = new Map<string, string>(), words = tints ? tints.split(" ") : [], old = painted.current; for (let i = 0; i < words.length; i += 2) next.set(words[i], words[i + 1]);
+    for (const slug of old.keys()) if (!next.has(slug)) m.removeFeatureState({ source: "limits", id: slug });
+    for (const [slug, c] of next) if (old.get(slug) !== c) m.setFeatureState({ source: "limits", id: slug }, { c });
+    painted.current = next;
+  }, [tints, ready]);
+  useEffect(() => { if (map.current && ready) map.current.setPaintProperty("called", "fill-opacity", warm ? HEATED : CALLED); }, [warm, ready]);
+  // From time to time a ring opens around each warned place, as from a stone in the water. Between one and the next the screen rests.
+  const root = useRef<HTMLDivElement>(null), alarmed = warnings && far && pins.some((p) => HOT.includes(p.grade));
+  useEffect(() => {
+    const at = root.current; if (!at || !alarmed) return;
+    let end = 0; const beat = () => { at.dataset.beat = ""; end = window.setTimeout(() => { delete at.dataset.beat; }, 2900); };
+    const start = setTimeout(beat, 900), all = setInterval(beat, 8000);
+    return () => { clearTimeout(start); clearInterval(all); clearTimeout(end); delete at.dataset.beat; };
+  }, [alarmed]);
   useEffect(() => {
     if (!map.current || !ready) return;
     let live = true; map.current.setFilter("own-edge", of(slug ?? null));
@@ -239,19 +252,22 @@ export function StateMap({ pins: every, gauges, now, water, heat, chosen, lit, o
   }, [slug, ready]);
   useEffect(() => { if (map.current && ready) map.current.setFilter("lit-edge", of(lit === slug ? null : lit)); }, [lit, slug, ready]);
   // The water takes its time to get to each house: they light up with it, not with the number.
-  const reached = place && drawnOf(place) ? cm : null, asked = useRef<string | undefined>(undefined);
+  const reached = place && drawnOf(place) ? cm : null, asked = useRef<string | undefined>(undefined), painting = useRef({ timer: 0, at: 0, paint: () => {} });
   useEffect(() => {
     if (!map.current || !ready) return;
     const one = map.current, paint = () => { if (map.current !== one || asked.current !== (drawn ?? undefined)) return; one.setPaintProperty("built", "fill-color", built(reached, next)); one.setLayoutProperty("services", "icon-image", service(reached)); one.setLayoutProperty("services", "symbol-sort-key", first(reached)); one.setPaintProperty("services", "icon-opacity", reachedOnly(reached)); };
     const same = asked.current === (drawn ?? undefined); asked.current = drawn ?? undefined;
-    if (same && flows) setTimeout(paint, 900); else paint();
+    // Every change makes the map go over all the houses: with the river on its way up that is done once in a while, always with the last level.
+    const { current: due } = painting; due.paint = paint;
+    if (!same || !flows) { clearTimeout(due.timer); due.timer = 0; paint(); return; }
+    due.timer ||= window.setTimeout(() => { due.timer = 0; due.at = performance.now(); due.paint(); }, Math.max(700, 1500 - (performance.now() - due.at)));
   }, [reached, next, ready, drawn, flows]);
 
   const gauge = over?.kind === "gauge" ? gauges.find((g) => g.code === over.key) : undefined, pointed = over?.kind === "place" ? pins.find((p) => p.place.slug === over.key) : undefined;
   const point = (p: Place) => { const m = map.current; if (!m) return; const at = m.project([p.lon, p.lat]), { clientWidth: w, clientHeight: h } = m.getContainer(); setOver({ kind: "place", key: p.slug, x: at.x, y: at.y, left: at.x > w * 0.5, up: at.y > h * 0.5 }); };
   const guess = place && wet && drawnOf(place)!.guess;
   return (
-    <div className={`map ${far ? "far-off" : ""} ${away ? "away" : ""} ${place && !warnings ? "alone" : ""}`}>
+    <div ref={root} className={`map ${far ? "far-off" : ""} ${away ? "away" : ""} ${place && !warnings ? "alone" : ""}`}>
       <div ref={box} className="ground" />
       <div className="frame" aria-hidden><i /><i /><i /><i /></div>
       {failed && <p className="nomap">Este navegador não conseguiu abrir o mapa. A lista ao lado e os números continuam valendo.</p>}
@@ -261,6 +277,7 @@ export function StateMap({ pins: every, gauges, now, water, heat, chosen, lit, o
           aria-label={`${p.name}: ${NAMES[grade]}, ${said}`} aria-pressed={chosen === p.slug}
           onClick={(e) => { e.stopPropagation(); setOver(null); if (chosen === p.slug && map.current) goTo(map.current, p, gauges, picked, limits.current, null); else onChoose(p.slug); }} onPointerEnter={(e) => { onLit(p.slug); if (e.pointerType === "mouse" && warnings) point(p); }} onPointerLeave={() => { onLit(null); setOver(null); }} onFocus={() => onLit(p.slug)} onBlur={() => onLit(null)}
         >
+          {alarmed && HOT.includes(grade) && <><i className="ring" />{grade === "flood" && <i className="ring" />}</>}
           <Sign grade={heat ? "none" : grade} />
           <span className={`tag ${spot ? "" : "away"}`} style={spot ? { transform: `translate(${spot.x}px, ${spot.y}px)` } : undefined}>
             <span className="said"><b>{p.name}</b>{(chosen === p.slug || grade === "blind" || (stand && HOT.includes(grade))) && said && <em>{said}</em>}</span>

@@ -55,5 +55,5 @@ export function RiseAllChart({ places, part, onPart }: { places: Place[]; part: 
 
 export function ClimbAll({ places, part, playing, onPlay }: { places: Place[]; part: number; playing: boolean; onPlay: () => void }) {
   const hits = hitsAt(places, part);
-  return <div className="climb"><header><p><strong>Todos os rios</strong> {far(part)}</p><b>{sum(hits) ? `até ${count(sum(hits))} casas` : "nenhuma casa"}</b><button type="button" className="play" onClick={onPlay}><Icon name={playing ? "pause" : "play"} />{playing ? "Pausar" : part >= 100 ? "Ver de novo" : "Simular a subida"}</button></header></div>;
+  return <div className="climb"><header><p><strong>Todos os rios</strong> {far(part)}</p><b>{sum(hits) ? `até ${count(sum(hits))} casas` : "nenhuma casa"}</b><button type="button" className="play" onClick={onPlay}><Icon name={playing ? "pause" : "play"} />{playing ? "Pausar" : "Simular a subida"}</button></header></div>;
 }

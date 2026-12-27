@@ -118,25 +118,24 @@ export function Dashboard({ first }: { first: State }) {
   const pins = usePins(places, grades, now, view === "now" ? null : slug, shown, whole.said), heard = useMemo(() => gaugesOf(gauges, some, filter), [gauges, some, filter]);
 
   const move = (cm: number) => { if (slug) { setPlaying(false); setTried((t) => ({ ...t, [slug]: cm })); } };
-  // The film starts by itself, from a few beats before its first hour: the map has to get to the town first.
-  const roll = useCallback((beats: number) => { const still = matchMedia("(prefers-reduced-motion: reduce)").matches; setHour(still ? null : -beats); setPlaying(!still); }, []);
-  const start = () => { const still = matchMedia("(prefers-reduced-motion: reduce)").matches; setPart(still ? 100 : 0); setPlaying(!still); };
-  const watchFlood = (f: Flood) => { if (slug) { setPicked((old) => ({ ...old, [slug]: f.start })); roll(5); } };
-  const watchOld = (o: Old) => { setPicked((old) => ({ ...old, [o.place.slug]: o.flood.start })); setChosen(o.place.slug); roll(16); };
+  // Nothing plays by itself: a flood opens at its peak and the rivers at their highest, which is what people look for first.
+  const rest = () => { setHour(null); setPlaying(false); };
+  const watchFlood = (f: Flood) => { if (slug) { setPicked((old) => ({ ...old, [slug]: f.start })); rest(); } };
+  const watchOld = (o: Old) => { setPicked((old) => ({ ...old, [o.place.slug]: o.flood.start })); setChosen(o.place.slug); rest(); };
   // From the whole state a town opens at what the state was showing there: the flood of that month, or the level that all the rivers were at.
   const choose = useCallback((next: string | null) => {
     const town = places.find((p) => p.slug === next); setChosen(next);
     if (town && !chosen && view === "rise") setTried((t) => ({ ...t, [town.slug]: levelAt(town, part / 100) }));
     if (town && !chosen && view === "past" && month !== null) { const then = town.floods.filter((f) => monthAt(f.top) === month); if (then.length) setPicked((old) => ({ ...old, [town.slug]: then.reduce((a, f) => (f.peak > a.peak ? f : a)).start })); }
-    if (town && view === "past") roll(16); else { setHour(null); setPlaying(false); }
-  }, [view, roll, places, chosen, month, part]);
+    setHour(null); setPlaying(false);
+  }, [view, places, chosen, month, part]);
   const close = () => { choose(null); if (view === "now") setFilter(ALL); };
   // One step back at a time: from the town to the state as it was, then the month, then the filter.
   const back = useCallback(() => { if (chosen) choose(null); else if (view === "past" && month !== null) setMonth(null); else setFilter(ALL); }, [view, chosen, choose, month]);
   const narrow = (next: Filter) => { setFilter(next); setPlaying(false); setHour(null); if (view === "now" || !asked || !fits(asked, grades, next)) setChosen(null); };
   // A town that the filter leaves out was asked for by name: the filter gives way.
   const pick = (next: string) => { const one = places.find((p) => p.slug === next)!; if (!fits(one, grades, filter)) setFilter(ALL); choose(next === chosen && view === "now" ? null : next); if (view === "score") setChosen(next); };
-  const open = (next: View) => { const again = next === view, town = again ? null : asked; if (again) { setChosen(null); setMonth(null); } setView(next); setPlaying(false); setHour(null); if (next === "past" && town) roll(16); if (next === "rise" && !town) start(); if (next === "score" || view === "score") setDrawn(false); };
+  const open = (next: View) => { const again = next === view, town = again ? null : asked; if (again) { setChosen(null); setMonth(null); } setView(next); setPlaying(false); setHour(null); if (next === "rise" && !town) setPart(100); if (next === "score" || view === "score") setDrawn(false); };
 
   const rolling = film !== null, top = place && isStudied(place) ? place.steps.at(-1)!.level : 0, low = place ? place.flood - 100 : 0;
   useEffect(() => {
@@ -144,7 +143,7 @@ export function Dashboard({ first }: { first: State }) {
     if (!slug) { const all = setInterval(() => setPart((p) => { if (p >= 100) { setPlaying(false); return 100; } return p + 1; }), 130); return () => clearInterval(all); }
     const step = view === "past"
       ? setInterval(() => setHour((i) => { const h = i ?? 0; if (h >= end) { setPlaying(false); return end; } return h < 0 ? h + 1 : Math.min(end, h + every); }), 150)
-      : setInterval(() => setTried((t) => { const cm = t[slug] ?? low; if (cm >= top) { setPlaying(false); return t; } return { ...t, [slug]: Math.min(top, cm + 10) }; }), 110);
+      : setInterval(() => setTried((t) => { const cm = t[slug] ?? low; if (cm >= top) { setPlaying(false); return t; } return { ...t, [slug]: Math.min(top, cm + 10) }; }), 130);
     return () => clearInterval(step);
   }, [playing, view, slug, end, every, rolling, top, low]);
   const climb = () => { if (!playing && slug && (level > top - 60 || !(slug in tried))) setTried((t) => ({ ...t, [slug]: low })); setPlaying(!playing); };
@@ -159,7 +158,7 @@ export function Dashboard({ first }: { first: State }) {
   const board = useFresh([view, view === "score" ? "" : slug, filter.basin, filter.grade].join("|"), [asked?.slug, month, view === "past" && place ? flood?.start : ""].join("|"));
   const where = filter.basin ? BASINS[filter.basin] : null, list = some.map((p) => grades[p.slug]);
   return (
-    <main ref={board} className={`board ${view}`} data-fresh="screen">
+    <main ref={board} className={`board ${view} ${playing ? "playing" : ""}`} data-fresh="screen">
       <Rail view={view} places={listed} grades={grades} filter={filter} now={now} made={Math.max(0, ...state.places.map((p) => p.forecast?.made ?? 0))} chosen={place} lit={lit} onOpen={open} onFilter={narrow} onChoose={pick} onLit={setLit} />
       {view === "score" ? <Scores places={some} where={where} chosen={asked} towns={towns} onChoose={(next) => setChosen(next === chosen ? null : next)} onFlood={(o) => { setView("past"); setDrawn(false); setMonth(null); watchOld(o); }} onLit={setLit} /> : (
         <section className="stage">

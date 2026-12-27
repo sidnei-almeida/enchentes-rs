@@ -17,9 +17,11 @@ export const DEPTHS: [number, string][] = [[0, "#8c2f39"], [60, "#a62f3b"], [150
 export const built = (cm: number | null, next: number | null = null): ExpressionSpecification => (cm === null && next === null ? ["literal", "#2e2e33"] : ["case", ["==", ["get", "l"], 0], "#2e2e33", ["<=", ["get", "l"], cm ?? -1], ["interpolate", ["linear"], ["-", cm ?? 0, ["get", "l"]], ...DEPTHS.flat()], ["<=", ["get", "l"], next ?? -1], "#9c8782", "#36363c"]) as ExpressionSpecification;
 export const WARM: Partial<Record<Grade, string>> = { flood: "#ff3244", alarm: "rgba(255, 50, 68, 0.55)", attention: "rgba(240, 145, 47, 0.6)" };
 /** The municipalities that have a warning, in its colour. */
-export const calling = (all: [string, Grade][]): ExpressionSpecification => (all.length ? ["match", ["get", "s"], ...all.flatMap(([slug, grade]) => [slug, WARM[grade] ?? "rgba(0,0,0,0)"]), "rgba(0,0,0,0)"] : ["literal", "rgba(0,0,0,0)"]) as ExpressionSpecification;
+export const calling = (grade: Grade) => WARM[grade] ?? null;
 /** How strong each municipality is in what the whole state shows: from wine to the red of the brand. */
-export const heated = (all: [string, number][]): ExpressionSpecification => (all.length ? ["match", ["get", "s"], ...all.flatMap(([slug, n]) => [slug, `rgb(${[[74, 255], [26, 50], [34, 68]].map(([a, b]) => Math.round(a + (b - a) * n)).join(", ")})`]), "rgba(0,0,0,0)"] : ["literal", "rgba(0,0,0,0)"]) as ExpressionSpecification;
+export const heated = (n: number) => `rgb(${[[74, 255], [26, 50], [34, 68]].map(([a, b]) => Math.round(a + (b - a) * n)).join(", ")})`;
+/** The colour of a municipality is a state of it: changing one does not make the map read all of them again. */
+const TINT = ["to-color", ["coalesce", ["feature-state", "c"], "rgba(0,0,0,0)"]] as unknown as ExpressionSpecification;
 export const HEATED = by(6, 0.62, 9, 0.4, UNDER, 0), CALLED = by(6, 0.1, 9, 0.08, UNDER, 0);
 /** From far only what the water has reached is on the map; the rest comes close to the streets. */
 export const reachedOnly = (cm: number | null): ExpressionSpecification => ["step", ["zoom"], ["case", ["all", [">", ["get", "l"], 0], ["<=", ["get", "l"], cm ?? -1]], 1, 0], 14, 1] as ExpressionSpecification;
@@ -37,7 +39,7 @@ export const STYLE: StyleSpecification = {
   version: 8,
   sources: {
     state: { type: "geojson", data: "/map/state.json" }, grid: { type: "geojson", data: "/map/grid.json" }, beds: { type: "geojson", data: "/map/beds.json", tolerance: 0.2 },
-    limits: { type: "geojson", data: "/map/limits.json" }, veil: empty, streets: empty, now: empty, flood: empty, deep: empty, ran: empty, built: empty, services: empty, gauges: empty,
+    limits: { type: "geojson", data: "/map/limits.json", promoteId: "s" }, veil: empty, streets: empty, now: empty, flood: empty, deep: empty, ran: empty, built: empty, services: empty, gauges: empty,
   },
   layers: [
     // What is around the state, and from close the land too, is the page behind the map: so the moving water can lie between it and the streets.
@@ -45,7 +47,7 @@ export const STYLE: StyleSpecification = {
     { id: "places", type: "fill", source: "limits", paint: { "fill-color": "#ffffff", "fill-opacity": by(6, 0.035, 9.5, 0.02, UNDER, 0) } },
     { id: "lakes", type: "fill", source: "state", filter: ["==", ["get", "t"], "lake"], paint: { "fill-color": GROUND, "fill-opacity": by(9.5, 1, UNDER, 0.55) } },
     { id: "grid", type: "line", source: "grid", maxzoom: 10, paint: { "line-color": "#ffffff", "line-width": 0.7, "line-opacity": by(6, 0.055, 8.5, 0.045, 10, 0) } },
-    { id: "called", type: "fill", source: "limits", maxzoom: UNDER, paint: { "fill-color": calling([]), "fill-opacity": CALLED } },
+    { id: "called", type: "fill", source: "limits", maxzoom: UNDER, paint: { "fill-color": TINT, "fill-opacity": CALLED } },
     { id: "towns", type: "line", source: "state", filter: ["==", ["get", "t"], "town"], maxzoom: 11.5, paint: { "line-color": "#23272b", "line-width": by(6, 0.6, 9, 0.8, 13, 1) } },
     { id: "edge", type: "line", source: "state", filter: ["==", ["get", "t"], "state"], maxzoom: 11.5, layout: { "line-join": "round" }, paint: { "line-color": "#9ea1a4", "line-width": by(6, 0.9, 11, 0.8) } },
     { id: "streams", type: "line", source: "state", filter: river(3), paint: { "line-color": "#192226", "line-width": wide(0.6, 2) } },
@@ -65,7 +67,7 @@ export const STYLE: StyleSpecification = {
     { id: "ran-edge", type: "line", source: "ran", filter: ["==", ["get", "l"], "shore"], paint: { "line-color": "#d9c48f", "line-width": 1.3, "line-opacity": 0.85 } },
     // The chosen municipality stays in the light and the rest of the map goes dark.
     { id: "veil", type: "fill", source: "veil", filter: polygon, paint: { "fill-color": GROUND, "fill-opacity": by(7, 0.45, 10, 0.66), "fill-antialias": false } },
-    { id: "called-edge", type: "line", source: "limits", maxzoom: 11.8, layout: { "line-join": "round" }, paint: { "line-color": calling([]), "line-width": by(6, 0.8, 11, 1.1), "line-opacity": by(10.5, 0.62, 11.8, 0) } },
+    { id: "called-edge", type: "line", source: "limits", maxzoom: 11.8, layout: { "line-join": "round" }, paint: { "line-color": TINT, "line-width": by(6, 0.8, 11, 1.1), "line-opacity": by(10.5, 0.62, 11.8, 0) } },
     { id: "lit-edge", type: "line", source: "limits", maxzoom: UNDER, filter: of(null), layout: { "line-join": "round" }, paint: { "line-color": "#c9c9cf", "line-width": by(6, 0.9, 12, 1.1) } },
     { id: "own-land", type: "line", source: "veil", minzoom: UNDER, filter: ["==", ["get", "l"], "edge"], layout: { "line-join": "round" }, paint: { "line-color": "#fbfcfe", "line-width": 1, "line-opacity": 0.75 } },
     { id: "own-edge", type: "line", source: "limits", maxzoom: UNDER, filter: of(null), layout: { "line-join": "round" }, paint: { "line-color": "#fbfcfe", "line-width": 1.1 } },

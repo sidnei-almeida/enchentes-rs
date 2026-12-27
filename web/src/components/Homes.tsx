@@ -3,7 +3,7 @@
 import { useId } from "react";
 import { count, metres } from "@/lib/format";
 import type { Place } from "@/lib/types";
-import { curve, under } from "./chart";
+import { Cursor, curve, under, Reveal } from "./chart";
 import { useSize } from "./ui";
 
 /** Homes reached as the river goes up: at most, and the likely count under it. A click or a drag takes the river there. */
@@ -27,15 +27,14 @@ export function Climbing({ steps, cm, likely, marks, title, said, by = 10, onMov
           <defs>
             <pattern id={`${id}l`} width={8} height={4 * unit} patternUnits="userSpaceOnUse"><rect width={8} height={Math.max(1, 1.15 * unit)} /></pattern>
             <linearGradient id={`${id}g`} x1={0} x2={0} y1={0} y2={1}><stop offset={0} stopColor="#fff" /><stop offset={1} stopColor="#fff" stopOpacity={0.15} /></linearGradient><mask id={`${id}m`} maskUnits="userSpaceOnUse" x={0} y={0} width={width} height={height}><path d={under(dots("homeHigh"), y(0))} fill={`url(#${id}g)`} /></mask>
-            <clipPath id={`${id}c`}><rect x={0} y={0} width={x(at)} height={y(0)} /></clipPath>
           </defs>
-          <g className="river"><g mask={`url(#${id}m)`}><rect className="body" width={width} height={y(0)} fill={`url(#${id}l)`} /><rect className="body on" width={x(at)} height={y(0)} fill={`url(#${id}l)`} /></g>
-          <path className="top" d={curve(dots("homeHigh"))} /><path className="top on" d={curve(dots("homeHigh"))} clipPath={`url(#${id}c)`} /></g>
+          <g className="river"><g mask={`url(#${id}m)`}><rect className="body" width={width} height={y(0)} fill={`url(#${id}l)`} /></g><path className="top" d={curve(dots("homeHigh"))} /></g>
           {likely && <path className="likely" d={curve(dots("home"))} />}
           {marks.filter((m) => m >= from && m <= to).map((m, i) => <line key={`${m}${i}`} className="flood" x1={x(m)} x2={x(m)} y1={y(0) - 7 * unit} y2={y(0)} />)}
-          <g className="cross"><line x1={x(at)} x2={x(at)} y1={pad.t} y2={y(0)} /><circle cx={x(at)} cy={on} r={3.2 * unit} /><text x={x(at) + (x(at) > width * 0.8 ? -10 : 10) * unit} y={Math.max(pad.t + 6 * unit, on - 10 * unit)} textAnchor={x(at) > width * 0.8 ? "end" : "start"}>até {count(here.homeHigh)}</text></g>
         </svg>
       )}
+      {width > 0 && height > 40 && <Reveal to={x(at)} width={width} height={height}><g className="river"><g mask={`url(#${id}m)`}><rect className="body on" width={width} height={y(0)} fill={`url(#${id}l)`} /></g><path className="top on" d={curve(dots("homeHigh"))} /></g></Reveal>}
+      {width > 0 && height > 40 && <Cursor x={x(at)} y={on} top={pad.t} bottom={y(0)} back={x(at) > width * 0.8}>até {count(here.homeHigh)}</Cursor>}
     </div>
   );
 }

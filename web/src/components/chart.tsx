@@ -41,3 +41,13 @@ export function River({ dots, bottom, width, flood, unit, thick = 1.7 }: { dots:
     </g>
   );
 }
+
+/** A drawing that is seen only up to a point. The window goes one way and what is behind it goes the other, so while something plays the browser slides
+ * two finished pictures and draws nothing again. */
+export const Reveal = ({ to, width, height, children }: { to: number; width: number; height: number; children: React.ReactNode }) => (
+  <div className="reveal" style={{ transform: `translateX(${(to - width).toFixed(1)}px)` }}><svg width={width} height={height} aria-hidden style={{ transform: `translateX(${(width - to).toFixed(1)}px)` }}>{children}</svg></div>
+);
+/** Where the chart is now: a hairline, a bead on the line, and what it says. */
+export const Cursor = ({ x, y, top, bottom, back, children }: { x: number; y: number | null; top: number; bottom: number; back?: boolean; children?: React.ReactNode }) => (
+  <div className="cursor" style={{ transform: `translateX(${x.toFixed(1)}px)`, top, height: bottom - top }}><div className={`bead ${y === null ? "none" : ""}`} style={{ transform: `translateY(${((y ?? bottom) - top).toFixed(1)}px)` }}>{children && <span className={back ? "back" : ""}>{children}</span>}</div></div>
+);

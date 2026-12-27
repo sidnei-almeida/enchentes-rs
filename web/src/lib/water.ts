@@ -1,6 +1,5 @@
 import type { Map as Chart } from "maplibre-gl";
 import DEPTH from "./depth.json";
-import type { Grade } from "./risk";
 
 /** All the water of the map, on a canvas of its own: the map itself is never drawn again for it.
  * From far the rivers are ribbons; in a town the water has the shape of the land and rises over it, coming from where the river comes. */
@@ -11,7 +10,6 @@ export const FACTS = DEPTH as Record<string, Fact>;
 export const UNDER = 10.3;
 export type Reading = { lon: number; lat: number; river: string; /** cm per hour */ speed: number };
 export type Pool = { slug: string; /** The level on screen, in cm; null when nothing is known. */ cm: number | null; /** The drawn level it settles on: the next one up. */ rest: number | null; /** How far the forecast goes. */ next: number | null };
-export type Call = { slug: string; lon: number; lat: number; grade: Grade };
 
 const across = (lon: number) => (lon + 180) / 360, down = (lat: number) => 0.5 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / (2 * Math.PI);
 const X0 = across(-53.5), Y0 = down(-30.3), FAR = 0.0025; // about 80 km: farther than that a gauge says nothing about the water
@@ -81,18 +79,6 @@ void main() {
   // The flood is back in its bed before the picture ends, and there the bed becomes the river of the state.
   vec2 end = smoothstep(vec2(0), vec2(.03), uv) * smoothstep(vec2(1), vec2(.97), uv); color = out_ * fade * end.x * end.y;
 }`];
-const WAVE = [`${HEAD}
-in vec2 at; uniform vec4 where_; uniform vec2 view; out vec2 uv;
-void main() { uv = at * 2. - 1.; vec2 p = where_.xy + uv * where_.z; gl_Position = vec4(p.x / view.x * 2. - 1., 1. - p.y / view.y * 2., 0, 1); }`, `${HEAD}
-in vec2 uv; uniform float time, fade, rings, radius; uniform vec3 ink; out vec4 color;
-void main() { // a stone in the water: rings that open, get thinner and die
-  float r = length(uv); if (r > 1.) discard; float a = 0.;
-  for (int i = 0; i < 3; i++) { if (float(i) >= rings) break; float t = fract(time / 6.4 + float(i) / rings), at = 1. - pow(1. - t, 1.7), thick = .72 / radius, far = (r - at) / thick;
-    a += exp(-far * far) * (1. - t) * smoothstep(0., .08, t); }
-  a = min(a, 1.) * fade; color = vec4(ink * a, a);
-}`];
-const INKS: Partial<Record<Grade, [number[], number, number]>> = { flood: [[1, 0.24, 0.31], 2, 46], alarm: [[1, 0.24, 0.31], 1, 34], attention: [[0.94, 0.58, 0.2], 1, 26] };
-
 /** A line without the bends that nobody can see (Douglas and Peucker). */
 function simpler(line: number[][], rough: number): number[][] {
   if (!rough || line.length < 3) return line;
@@ -108,22 +94,27 @@ function simpler(line: number[][], rough: number): number[][] {
 type Program = { use: WebGLProgram; at: Record<string, WebGLUniformLocation | null> };
 type Held = { slug: string; level: number; speed: number; goal: number; rest: number | null; touched: number; past: Float32Array; filled: boolean; next: number; ahead: number; fade: number; gone: boolean; asked: boolean; maps?: WebGLTexture[] };
 
+/** What wakes the water up, and for how long it runs after that. */
+const STIRS = ["pointermove", "pointerdown", "wheel", "keydown"], AWAKE = 9000;
+
 export class Water {
-  private canvas = document.createElement("canvas"); private gl: WebGL2RenderingContext; private ribbon: Program; private flood: Program; private wave: Program;
+  private canvas = document.createElement("canvas"); private gl: WebGL2RenderingContext; private ribbon: Program; private flood: Program;
   private noise: WebGLTexture; private quad: WebGLVertexArrayObject; private strips: { from: number; strip: WebGLVertexArrayObject; count: number; buffers: WebGLBuffer[] }[] = [];
-  private pools = new Map<string, Held>(); private calls: Call[] = []; private frame = 0; private last = 0; private rem = 0; private over = false; private open = 0; private wanted = false; private started = performance.now(); private lost = false;
+  private pools = new Map<string, Held>(); private frame = 0; private last = 0; private rem = 0; private over = false; private open = 0; private wanted = false; private lost = false;
+  private clock = 0; private pace = 1; private until = 0; private unit = 1; private budget: number; private slow = 0; private beat = 0; private shown = true; private due = true;
 
   /** Throws where the browser has no WebGL 2: the map then draws its own still water. `onLost` is for when the graphics card gives up later. */
-  constructor(private map: Chart, private still: boolean, onLost: () => void) {
+  constructor(private map: Chart, private still: boolean, private light: boolean, onLost: () => void) {
     const gl = this.canvas.getContext("webgl2", { premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: "low-power" });
     if (!gl) throw new Error("no WebGL 2");
     this.gl = gl; this.canvas.className = "stream"; this.canvas.setAttribute("aria-hidden", "true");
-    this.ribbon = this.program(RIBBON); this.flood = this.program(FLOOD); this.wave = this.program(WAVE);
+    this.ribbon = this.program(RIBBON); this.flood = this.program(FLOOD);
     this.noise = this.grain(); this.quad = gl.createVertexArray()!; gl.bindVertexArray(this.quad);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     this.canvas.addEventListener("webglcontextlost", () => { if (this.lost) return; this.lost = true; this.stop(); onLost(); });
-    map.getCanvas().before(this.canvas); map.on("render", this.follow); this.frame = requestAnimationFrame(this.tick);
+this.budget = light ? 2.6e5 : 1.2e6;
+    map.getCanvas().before(this.canvas); map.on("render", this.follow); for (const kind of STIRS) document.addEventListener(kind, this.stir, { passive: true }); this.wake();
   }
 
   private program([vertex, fragment]: string[]): Program {
@@ -151,7 +142,7 @@ export class Water {
   set(rivers: GeoJSON.Feature[], readings: Reading[]) {
     if (this.lost) return;
     const { gl } = this; for (const { strip, buffers } of this.strips) { gl.deleteVertexArray(strip); for (const b of buffers) gl.deleteBuffer(b); }
-    this.strips = [[8.2, 0], [0, 7e-6]].map(([from, rough]) => ({ from, ...this.lay(rivers, readings, rough) })); this.last = 0;
+    this.strips = [[8.2, 0], [0, 7e-6]].map(([from, rough]) => ({ from, ...this.lay(rivers, readings, rough) })); this.wake();
   }
 
   private lay(rivers: GeoJSON.Feature[], readings: Reading[], rough: number) {
@@ -177,8 +168,7 @@ export class Water {
   }
 
   /** Whether the rivers of the whole state are on the map; from close they always are. */
-  rivers(on: boolean) { this.wanted = on; this.last = 0; }
-  warn(calls: Call[]) { this.calls = calls; this.last = 0; }
+  rivers(on: boolean) { this.wanted = on; this.wake(); }
   /** The water of the towns. One that leaves the list drains away. */
   show(list: Pool[]) {
     for (const held of this.pools.values()) held.gone = !list.some((p) => p.slug === held.slug);
@@ -190,10 +180,10 @@ export class Water {
       const goal = rest === null && (cm === null || cm < fact.base) ? 0 : part(cm); if (goal !== held.goal || part(rest) !== held.rest) held.touched = performance.now();
       held.goal = goal; held.rest = part(rest); held.gone = false; held.next = next === null ? 0 : part(next);
     }
-    this.last = 0;
+    this.wake();
   }
 
-  stop() { cancelAnimationFrame(this.frame); this.map.off("render", this.follow); this.canvas.remove(); if (!this.lost) { this.lost = true; this.gl.getExtension("WEBGL_lose_context")?.loseContext(); } }
+  stop() { cancelAnimationFrame(this.frame); for (const kind of STIRS) document.removeEventListener(kind, this.stir); this.map.off("render", this.follow); this.canvas.remove(); if (!this.lost) { this.lost = true; this.gl.getExtension("WEBGL_lose_context")?.loseContext(); } }
 
   private async load(held: Held) {
     held.asked = true;
@@ -201,19 +191,23 @@ export class Water {
     try {
       const all = await Promise.all(["depth", "arrive", "bed"].map(picture)); if (this.lost) return;
       const { gl } = this, put = (image: ImageBitmap) => { const t = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, image); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE); image.close(); return t; };
-      held.maps = all.map(put); held.touched = performance.now(); this.last = 0;
+      held.maps = all.map(put); held.touched = performance.now(); this.wake();
     } catch { setTimeout(() => { held.asked = false; }, 8000); }
   }
 
-  private follow = () => { if (!this.lost) this.draw(performance.now()); };
+  private follow = () => { if (!this.lost) { this.draw(performance.now()); if (this.map.isMoving()) this.wake(false); } };
+  /** With nobody at the panel the current slows down and stops, and from then on not one picture is drawn. */
+  private stir = () => { if (this.shown && !this.still) this.wake(false); };
+  private wake = (due = true) => { this.due ||= due; this.until = performance.now() + AWAKE; if (!this.frame && !this.lost) { this.beat = 0; this.frame = requestAnimationFrame(this.tick); } };
   private tick = (now: number) => {
-    if (this.lost) return;
-    this.frame = requestAnimationFrame(this.tick);
-    const busy = [...this.pools.values()].some((p) => p.maps && !this.calm(p)) || (this.open !== Number(this.wanted));
-    if (this.still && this.last && !busy) return;
-    if (now - this.last >= (busy ? 14 : 31)) this.draw(now);
+    this.frame = 0; if (this.lost) return;
+    const busy = [...this.pools.values()].some((p) => (p.maps && !this.calm(p)) || (p.asked && !p.maps)) || this.open !== Number(this.wanted), gap = this.beat ? now - this.beat : 0; this.beat = now;
+    if (now - this.last >= (busy ? 30 : this.light ? 60 : 40)) { this.due = false; this.draw(now); }
+    // A machine that cannot keep up gets a softer picture, and then one that stands still.
+    if (gap > 0 && this.shown) { this.slow = this.slow * 0.98 + Math.min(gap, 100) * 0.02; if (this.slow > 30) { this.slow = 12; if (this.budget > 1.3e5) this.budget *= 0.55; else this.light = this.still = true; } }
+    if (busy || this.due || (this.shown && !this.still && (this.pace > 0 || now < this.until))) this.frame = requestAnimationFrame(this.tick);
   };
-  private calm = (p: Held) => p.filled && Math.abs(p.level - p.past[PAST - 1]) < 0.0005 && Math.abs(p.speed) < 0.0005 && p.fade > 0.99;
+  private calm = (p: Held) => (p.filled && Math.abs(p.level - p.past[PAST - 1]) < 0.0005 && Math.abs(p.speed) < 0.0005 && p.fade > 0.99 && (!p.next || p.ahead === 1)) || p.fade === 0;
 
   /** The surface follows the river as something heavy: it gains speed, arrives and settles. */
   private advance(dt: number, now: number) {
@@ -231,21 +225,23 @@ export class Water {
   }
 
   private draw(now: number) {
-    const { gl, map } = this, { clientWidth: w, clientHeight: h } = map.getContainer(), dense = Math.min(devicePixelRatio, 1.5), dt = this.last ? Math.min(0.1, (now - this.last) / 1000) : 0.016, zoom = map.getZoom();
-    this.last = now; this.advance(dt, now);
-    const width = Math.round(w * dense), height = Math.round(h * dense); if (this.canvas.width !== width || this.canvas.height !== height) { this.canvas.width = width; this.canvas.height = height; }
+    const { gl, map } = this, { clientWidth: w, clientHeight: h } = map.getContainer(), dense = Math.min(devicePixelRatio, 1.5, Math.sqrt(this.budget / Math.max(1, w * h))), dt = this.last ? Math.min(0.1, (now - this.last) / 1000) : 0.016, zoom = map.getZoom();
+    this.last = now; this.advance(dt, now); this.pace = Math.min(1, Math.max(0, this.pace + (now < this.until ? dt / 0.5 : -dt / 1.6))); this.clock = (this.clock + dt * this.pace * this.pace * (3 - 2 * this.pace)) % 3600;
+    // From far, with the rivers off and no water near, there is nothing to show: the canvas is not even there.
+    const shown = this.open > 0 || this.wanted || zoom > 8.6; if (shown !== this.shown) { this.shown = shown; this.canvas.style.display = shown ? "" : "none"; } if (!shown && [...this.pools.values()].every((p) => p.fade === 0 && !p.gone)) return;
+    const width = Math.round(w * dense), height = Math.round(h * dense); if (this.canvas.width !== width || this.canvas.height !== height) { this.canvas.width = width; this.canvas.height = height; this.unit = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16; }
     const over = zoom < UNDER; if (over !== this.over) { this.over = over; this.canvas.classList.toggle("over", over); }
     gl.viewport(0, 0, width, height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
     // No turn and no tilt: two points say where all the others are.
     const a = map.project([-57, -33]), b = map.project([-50, -28]), kx = (b.x - a.x) / (across(-50) - across(-57)), ky = (b.y - a.y) / (down(-28) - down(-33)), ox = a.x - across(-57) * kx, oy = a.y - down(-33) * ky;
-    const time = this.still ? 1.6 : ((now - this.started) / 1000) % 3600, unit = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16, close = Math.min(1, Math.max(0, (zoom - 8.9) / 1.1));
+    const time = this.still ? 1.6 : this.clock, unit = this.unit, close = Math.min(1, Math.max(0, (zoom - 8.9) / 1.1));
     const goal = Number(this.wanted); this.open = this.still ? goal : goal > this.open ? Math.min(1, this.open + dt / 2.4) : Math.max(goal, this.open - dt / 0.7);
-    const ease = this.open * this.open * (3 - 2 * this.open), fade = Math.max(close, this.wanted ? 1 : ease), shown = this.wanted ? Math.max(close, ease) : 1;
+    const ease = this.open * this.open * (3 - 2 * this.open), fade = Math.max(close, this.wanted ? 1 : ease), grown = this.wanted ? Math.max(close, ease) : 1;
     const line = this.strips.find((s) => zoom >= s.from);
     if (line?.count && fade > 0) {
       const { use, at } = this.ribbon, octave = Math.log2(kx / 512); gl.useProgram(use); gl.bindVertexArray(line.strip); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.noise); gl.uniform1i(at.noise, 0);
       gl.uniform2f(at.scale, kx, ky); gl.uniform2f(at.shift, X0 * kx + ox, Y0 * ky + oy); gl.uniform2f(at.view, w, h); gl.uniform1f(at.near, Math.min(1, Math.max(0, (zoom - 6) / 6))); gl.uniform1f(at.unit, unit);
-      gl.uniform1f(at.time, time); gl.uniform1f(at.octave, 2 ** Math.floor(octave)); gl.uniform1f(at.mixed, Math.max(0, (octave - Math.floor(octave) - 0.6) / 0.4)); gl.uniform1f(at.shown, shown); gl.uniform1f(at.fade, fade);
+      gl.uniform1f(at.time, time); gl.uniform1f(at.octave, 2 ** Math.floor(octave)); gl.uniform1f(at.mixed, Math.max(0, (octave - Math.floor(octave) - 0.6) / 0.4)); gl.uniform1f(at.shown, grown); gl.uniform1f(at.fade, fade);
       gl.uniform1f(at.close, close); gl.drawElements(gl.TRIANGLES, line.count, gl.UNSIGNED_INT, 0);
     }
     gl.bindVertexArray(this.quad);
@@ -258,13 +254,6 @@ export class Water {
       const { use, at } = this.flood; gl.useProgram(use); [...p.maps, this.noise].forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); }); gl.uniform1i(at.depth, 0); gl.uniform1i(at.arrive, 1); gl.uniform1i(at.bank, 2); gl.uniform1i(at.noise, 3);
       gl.uniform4f(at.where_, x, y, wide, tall); gl.uniform2f(at.view, w, h); gl.uniform1fv(at.hist, p.past); gl.uniform1f(at.lag, p.filled ? 0.9 : 2.7); gl.uniform1f(at.rem, this.rem); gl.uniform1f(at.time, time); gl.uniform1f(at.fade, p.fade);
       gl.uniform1f(at.span, fact.top - fact.base); gl.uniform1f(at.next, p.next); gl.uniform1f(at.ahead, p.ahead); gl.uniform1f(at.tile, 3600 * 2 ** Math.max(-3, Math.round(13 - zoom))); gl.uniform2f(at.metres, fact.size[0] * fact.metres, fact.size[1] * fact.metres);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    }
-    const calm = 1 - Math.min(1, Math.max(0, (zoom - 9.2) / 1));
-    if (calm > 0) for (const c of this.calls) {
-      const [ink, rings, size] = INKS[c.grade] ?? [null, 0, 0]; if (!ink) continue;
-      const { use, at } = this.wave, r = size * unit * (1 + Math.max(0, zoom - 6.5) * 0.35), x = across(c.lon) * kx + ox, y = down(c.lat) * ky + oy; if (x < -r || y < -r || x > w + r || y > h + r) continue;
-      gl.useProgram(use); gl.uniform4f(at.where_, x, y, r, 0); gl.uniform2f(at.view, w, h); gl.uniform1f(at.time, time + (c.lon * 7.3 + 600) % 6.4); gl.uniform1f(at.fade, calm * (this.wanted ? 0.5 : 1)); gl.uniform1f(at.rings, rings); gl.uniform1f(at.radius, r); gl.uniform3fv(at.ink, ink);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
     gl.bindVertexArray(null);

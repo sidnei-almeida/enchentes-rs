@@ -5,7 +5,7 @@ import { lastSeen, long, momentsOf, river, topOf, type Moment } from "@/lib/film
 import { isRelief, stepAt } from "@/lib/risk";
 import type { Film, Flood, Hour, Place } from "@/lib/types";
 import { useMemo } from "react";
-import { curve, River } from "./chart";
+import { Cursor, curve, River, Reveal } from "./chart";
 import { Pace } from "./Pace";
 import { Ruler } from "./Ruler";
 import { Icon } from "./Icon";
@@ -56,13 +56,17 @@ export function PastChart({ film, place, moments, at, title, onAt }: { film: Fil
           {ticks.map((t) => <g key={t} className="grid"><line x1={pad.l} x2={width - pad.r} y1={y(t)} y2={y(t)} /><text x={pad.l - 12 * unit} y={y(t)} dy="0.35em" textAnchor="end">{metres(t, false)}</text></g>)}
           {days.map((d) => <g key={d} className="grid"><line x1={x(d)} x2={x(d)} y1={height - pad.b} y2={height - pad.b + 5 * unit} /><text x={x(d) + 6 * unit} y={height - 6 * unit}>{dayOf(d)}</text></g>)}
           <path className="fan" d={fan} /><path className="ghost" d={curve(dots("came"))} />
-          {dots("came", at === null ? h.length : at + 1).length > 0 && <River dots={dots("came", at === null ? h.length : at + 1)} bottom={height - pad.b} width={width} flood={y(place.flood)} unit={unit} />}
           <path className="told" d={curve(dots("middle"))} />
           <g className="limit flood"><line x1={pad.l} x2={width - pad.r} y1={y(place.flood)} y2={y(place.flood)} /><text x={pad.l + 6 * unit} y={y(place.flood) - 6 * unit}>Inundação {metres(place.flood, false)}</text></g>
-          {moments.filter((m) => m.at !== null && m.cm !== null && (at === null || m.i <= at)).map((m) => <circle key={`${m.i}${m.kind}`} className={`moment ${m.kind}`} cx={x(h[m.i].at)} cy={y(m.cm!)} r={2.2 * unit} />)}
-          {at !== null && <g className="cross"><line x1={x(h[at].at)} x2={x(h[at].at)} y1={pad.t} y2={height - pad.b} />{h[at].came !== null && <circle cx={x(h[at].at)} cy={y(h[at].came!)} r={4.5 * unit} />}</g>}
         </svg>
       )}
+      {width > 0 && height > 40 && <Reveal to={at === null ? width : x(h[at].at)} width={width} height={height}><River dots={dots("came")} bottom={height - pad.b} width={width} flood={y(place.flood)} unit={unit} /></Reveal>}
+      {width > 0 && height > 40 && (
+        <svg width={width} height={height} aria-hidden>
+          {moments.filter((m) => m.at !== null && m.cm !== null && (at === null || m.i <= at)).map((m) => <circle key={`${m.i}${m.kind}`} className={`moment ${m.kind}`} cx={x(h[m.i].at)} cy={y(m.cm!)} r={2.2 * unit} />)}
+        </svg>
+      )}
+      {at !== null && width > 0 && height > 40 && <Cursor x={x(h[at].at)} y={h[at].came === null ? null : y(h[at].came)} top={pad.t} bottom={height - pad.b} />}
     </div>
   );
 }
