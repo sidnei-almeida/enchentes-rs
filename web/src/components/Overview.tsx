@@ -4,6 +4,7 @@ import { count, decimal, metres } from "@/lib/format";
 import { gradeOf, GRADES, hoursOf, isFresh, isSpeaking, MEANS, mostOf, NAMES, share, type Grade } from "@/lib/risk";
 import type { Gauge, Place } from "@/lib/types";
 import { Badge } from "./Mark";
+import { Num } from "./Num";
 import { Scroll } from "./ui";
 
 /** What the title does not say: how many places have each of the other warnings. */
@@ -13,6 +14,8 @@ export function Tally({ grades }: { grades: Grade[] }) {
 }
 
 const HOUR = 3_600_000;
+/** The part of a strip of lights that is on. */
+const part = (from: string, to: string) => ({ "--from": from, "--to": to }) as React.CSSProperties;
 /** From when on the river can be over its flood level, and until when: a line of time for each place with a warning. */
 function Ahead({ places, now, onChoose }: { places: Place[]; now: number; onChoose: (slug: string) => void }) {
   const at = (h: number) => `${Math.min(100, Math.max(0, (h / 48) * 100))}%`;
@@ -27,7 +30,7 @@ function Ahead({ places, now, onChoose }: { places: Place[]; now: number; onChoo
       <div className="when">
         <p><span /><em>agora<b>24 h</b><b>48 h</b></em></p>
         {rows.slice(0, 9).map(({ p, can, will }) => (
-          <button key={p.slug} type="button" onClick={() => onChoose(p.slug)}><span>{p.name}</span><div><i className="can" style={{ left: at(can![0]), right: `calc(100% - ${at(can![1])})` }} />{will && <i className="will" style={{ left: at(will[0]), right: `calc(100% - ${at(will[1])})` }} />}</div><em>{can![0] < 0.5 ? "agora" : `em ${count(can![0])} h`}</em></button>
+          <button key={p.slug} type="button" onClick={() => onChoose(p.slug)}><span>{p.name}</span><div><i className="can" style={part(at(can![0]), at(can![1]))} />{will && <i className="will" style={part(at(will[0]), at(will[1]))} />}</div><em>{can![0] < 0.5 ? "agora" : `em ${count(can![0])} h`}</em></button>
         ))}
       </div>
       <p className="lines"><i className="will" />provável<i className="can" />pode</p>
@@ -45,12 +48,12 @@ function Room({ places, now, onChoose }: { places: Place[]; now: number; onChoos
         {places.map((p) => { const last = p.hours.at(-1)?.[1] ?? 0, most = mostOf(p) ?? last, left = p.flood - last; return (
           <button key={p.slug} type="button" className={gradeOf(p, now)} onClick={() => onChoose(p.slug)}>
             <span>{p.name}</span>
-            <div><i className="now" style={{ width: way(p, last) }} />{most > last && <i className="high" style={{ left: way(p, last), width: `calc(${way(p, most)} - ${way(p, last)})` }} />}<u style={{ left: way(p, last) }} /></div>
+            <div>{most > last && <i className="high" style={part(way(p, last), way(p, most))} />}<i className="now" style={part("0%", way(p, last))} /></div>
             <em>{left <= 0 ? `${metres(-left)} acima` : metres(left)}</em>
           </button>
         ); })}
       </div>
-      {places.length > 0 && <p className="lines"><i className="dot" />agora<i className="high" />onde pode chegar<i className="flood" />nível de inundação</p>}
+      {places.length > 0 && <p className="lines"><i className="now" />agora<i className="high" />pode chegar<i className="over" />inundação</p>}
     </section>
   );
 }
@@ -62,9 +65,9 @@ function Moving({ gauges, now }: { gauges: Gauge[]; now: number }) {
   if (!all.length) return null;
   return (
     <section className="chart"><h3>Rios subindo e baixando agora</h3>
-      <p className="three"><span><b>{up.length}</b>subindo</span><span><b>{still}</b>parados</span><span><b>{low.length}</b>baixando</span></p>
+      <p className="three"><span><b><Num>{String(up.length)}</Num></b>subindo</span><span><b><Num>{String(still)}</Num></b>parados</span><span><b><Num>{String(low.length)}</Num></b>baixando</span></p>
       <div className="moving">
-        {shown.map((g) => <div key={g.code} className={g.speed! > 0 ? "up" : "down"}><span>{g.town}</span><div><i style={{ width: `${(Math.abs(g.speed!) / most) * 50}%` }} /></div><em>{g.speed! > 0 ? "+" : "−"}{count(Math.abs(g.speed!))} cm/h</em></div>)}
+        {shown.map((g) => <div key={g.code} className={g.speed! > 0 ? "up" : "down"}><span>{g.town}</span><div><i style={g.speed! > 0 ? part("50%", `${50 + (g.speed! / most) * 50}%`) : part(`${50 + (g.speed! / most) * 50}%`, "50%")} /></div><em>{g.speed! > 0 ? "+" : "−"}{count(Math.abs(g.speed!))} cm/h</em></div>)}
       </div>
     </section>
   );
@@ -74,7 +77,7 @@ function Rain({ places, onChoose }: { places: Place[]; onChoose: (slug: string) 
   const wet = places.filter((p) => (p.rain24 ?? 0) >= 1).sort((a, b) => b.rain24! - a.rain24!), one = wet.filter((p, i) => wet.findIndex((q) => q.gauge === p.gauge) === i).slice(0, 8), most = Math.max(20, ...one.map((p) => p.rain24!));
   return (
     <section className="chart"><h3>Chuva nas últimas 24 horas</h3>
-      {one.length === 0 ? <p className="hint">Nenhuma destas réguas mediu chuva.</p> : <div className="rain">{one.map((p) => <button key={p.slug} type="button" onClick={() => onChoose(p.slug)}><span>{p.name}</span><div><i style={{ width: `${(p.rain24! / most) * 100}%` }} /></div><em>{decimal(p.rain24!)} mm</em></button>)}</div>}
+      {one.length === 0 ? <p className="hint">Nenhuma destas réguas mediu chuva.</p> : <div className="rain">{one.map((p) => <button key={p.slug} type="button" onClick={() => onChoose(p.slug)}><span>{p.name}</span><div><i style={part("0%", `${(p.rain24! / most) * 100}%`)} /></div><em>{decimal(p.rain24!)} mm</em></button>)}</div>}
     </section>
   );
 }

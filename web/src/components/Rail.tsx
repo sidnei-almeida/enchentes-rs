@@ -39,7 +39,7 @@ export function Rail({ view, calling, quiet, grades, now, made, chosen, lit, onO
   };
   return (
     <aside className="rail">
-      <p className="brand">Enchentes <span>RS</span></p>
+      <p className="brand"><b>Enchentes</b><span>RS</span></p>
       <nav aria-label="Telas">{(Object.keys(VIEWS) as View[]).map((v) => <button key={v} type="button" aria-current={view === v ? "page" : undefined} onClick={() => onOpen(v)}>{VIEWS[v]}{v === "now" && warned.length > 0 && <i className={GRADES.find((g) => warned.includes(g))}>{warned.length}</i>}</button>)}</nav>
       <section className="list" aria-label="Lugares" ref={list}>
         <Scroll>
@@ -48,7 +48,7 @@ export function Rail({ view, calling, quiet, grades, now, made, chosen, lit, onO
           {Object.entries(BASINS).map(([basin, title]) => { const some = quiet.filter((p) => p.basin === basin); return some.length > 0 && <div key={basin} className="valley"><h2>{title}</h2>{some.map(row)}</div>; })}
         </Scroll>
       </section>
-      <footer><p>Previsão {made ? ago(now - made) : "fora do ar"}</p><p>Não substitui a Defesa Civil: <b>199</b></p></footer>
+      <footer><p>Previsão <b>{made ? ago(now - made) : "fora do ar"}</b></p><p>Defesa Civil <b>199</b></p><p>Não substitui a Defesa Civil</p></footer>
     </aside>
   );
 }

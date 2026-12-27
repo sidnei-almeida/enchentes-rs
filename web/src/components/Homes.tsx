@@ -23,11 +23,10 @@ export function Homes({ place, cm, onMove }: { place: Place; cm: number; onMove:
           {ticks.map((t) => <g key={t} className="grid"><line x1={pad.l} x2={width - pad.r} y1={y(t)} y2={y(t)} /><text x={pad.l - 12 * unit} y={y(t)} dy="0.35em" textAnchor="end">{count(t)}</text></g>)}
           {levels.map((l) => <text key={l} className="axis" x={x(l)} y={height - 7 * unit} textAnchor="middle">{metres(l, each % 100 !== 0)}</text>)}
           <defs>
-            <pattern id={`${id}l`} width={8} height={4 * unit} patternUnits="userSpaceOnUse"><rect width={8} height={Math.max(1, 1.15 * unit)} /></pattern>
             <linearGradient id={`${id}g`} x1={0} x2={0} y1={0} y2={1}><stop offset={0} stopColor="#fff" /><stop offset={1} stopColor="#fff" stopOpacity={0.15} /></linearGradient><mask id={`${id}m`} maskUnits="userSpaceOnUse" x={0} y={0} width={width} height={height}><path d={under(dots("homeHigh"), y(0))} fill={`url(#${id}g)`} /></mask>
             <clipPath id={`${id}c`}><rect x={0} y={0} width={x(at)} height={y(0)} /></clipPath>
           </defs>
-          <g mask={`url(#${id}m)`}><rect className="body" width={width} height={y(0)} fill={`url(#${id}l)`} /><rect className="body on" width={x(at)} height={y(0)} fill={`url(#${id}l)`} /></g>
+          <g mask={`url(#${id}m)`}><rect className="body" width={width} height={y(0)} fill="url(#lights-grey)" /><rect className="body on" width={x(at)} height={y(0)} fill="url(#lights-grey)" /></g>
           <path className="top" d={curve(dots("homeHigh"))} /><path className="top on" d={curve(dots("homeHigh"))} clipPath={`url(#${id}c)`} />
           {place.steps[0].source !== "relief" && <path className="likely" d={curve(dots("home"))} />}
           {place.floods.filter((f) => f.peak >= from && f.peak <= to).map((f) => <line key={f.start} className="flood" x1={x(f.peak)} x2={x(f.peak)} y1={y(0) - 7 * unit} y2={y(0)} />)}

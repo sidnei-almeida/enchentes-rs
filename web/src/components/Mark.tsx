@@ -4,10 +4,11 @@ import { count, metres, speedOf } from "@/lib/format";
 import { isFresh, levelOf, mostOf, NAMES, silence, speedOfPlace, stepAt, thingsOf, type Grade } from "@/lib/risk";
 import type { Place } from "@/lib/types";
 import { Small } from "./Flow";
+import { Num } from "./Num";
 
-export const Badge = ({ grade }: { grade: Grade }) => <span className={`badge ${grade}`}>{NAMES[grade]}</span>;
+export const Badge = ({ grade }: { grade: Grade }) => <span className={`badge ${grade}`}><Sign grade={grade} />{NAMES[grade]}</span>;
 
-/** Where a place is: a thin upright line, in the colour of its warning. */
+/** A warning is a column of four lights that fills up like a river does: one for observation, four for a flood. */
 export const Sign = ({ grade }: { grade: Grade }) => <i className={`sign ${grade}`} aria-hidden />;
 
 /** What a place has to say when the pointer is on it. */
@@ -16,7 +17,7 @@ export function Told({ place, grade, now }: { place: Place; grade: Grade; now: n
   return (
     <>
       <header><div><b>{place.name}</b><span>{place.river}</span></div><Badge grade={grade} /></header>
-      <p className="big">{levelOf(place, now)}{isFresh(place, now) && speed !== null && <small>{speedOf(speed)}</small>}</p>
+      <p className="big"><Num>{levelOf(place, now)}</Num>{isFresh(place, now) && speed !== null && <small>{speedOf(speed)}</small>}</p>
       {place.hours.length > 0 && <Small hours={place.hours} forecast={place.forecast} flood={place.flood} usual={place.usual} now={now} />}
       {grade === "blind" ? <p>{silence(place, now)}</p> : (
         <dl>

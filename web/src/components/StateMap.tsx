@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ago, metres, signed, speedOf } from "@/lib/format";
 import { addIcons } from "@/lib/icons";
-import { ALONG, built, calling, DEPTHS, NOTHING, of, reachedOnly, service, STILL, STYLE } from "@/lib/mapStyle";
+import { ALONG, built, calling, DEPTHS, lands, NOTHING, of, reachedOnly, service, STILL, STYLE } from "@/lib/mapStyle";
 import { drawnOf, GRADES, isRelief, isSpeaking, isWalled, NAMES, rareOf, waterAt, type Grade } from "@/lib/risk";
 import type { Gauge, Place } from "@/lib/types";
 import { Water as Moving, type Pool } from "@/lib/water";
@@ -151,6 +151,9 @@ export function StateMap({ pins, gauges, now, water, chosen, lit, only, warnings
     // Where the moving water cannot run, the map draws a still one.
     const settle = () => { moving.current = null; queueMicrotask(() => setFlows(false)); };
     try { moving.current = new Moving(made, still, settle); queueMicrotask(() => setFlows(true)); } catch (e) { console.warn("Water without movement:", e); }
+    // From far everything on the map is seen through a screen of lights, which opens on the way to a town.
+    const screen = document.createElement("div"); screen.className = "screen"; made.getCanvasContainer().prepend(screen); made.getCanvasContainer().prepend(...made.getCanvasContainer().querySelectorAll("canvas"));
+    const open = () => screen.style.setProperty("--far", String(Math.min(1, Math.max(0, (9.6 - made.getZoom()) / 1.8)))); made.on("zoom", open); open();
     map.current = made; queueMicrotask(() => setHolders(all));
     return () => { moving.current?.stop(); moving.current = null; map.current = null; cancelAnimationFrame(frame); setReady(false); made.remove(); };
   }, []);
@@ -202,6 +205,7 @@ export function StateMap({ pins, gauges, now, water, chosen, lit, only, warnings
   useEffect(() => {
     const m = map.current; if (!m || !ready) return;
     moving.current?.rivers(rivers);
+    box.current?.classList.toggle("rivers", rivers); for (const [layer, paint, value] of lands(rivers)) m.setPaintProperty(layer, paint, value);
     const range = (on: boolean) => { if (map.current) for (const layer of ALONG) m.setLayerZoomRange(layer, on ? (layer === "gauge-levels" ? 8.6 : layer === "river-names" ? 7.4 : 0) : 9.6, 24); };
     for (const layer of ALONG) m.setPaintProperty(layer, layer === "gauges" ? "icon-opacity" : "text-opacity", ["step", ["zoom"], Number(rivers), 9.6, 1]);
     if (rivers) { range(true); return; }

@@ -1,7 +1,10 @@
-/** The few symbols that a button needs, thin lines on one grid. Everything else in the panel is said in words. */
+/** The few symbols that a button needs, as lights on a grid of seven. Everything else in the panel is said in words. */
 const DRAWN = {
-  play: "M8 5.5L18.5 12L8 18.5Z", pause: "M9 6V18M15 6V18", back: "M14.5 5.5L8 12L14.5 18.5", up: "M12 19V5.5M6.5 11L12 5.5L17.5 11",
-  rising: "M6 15L12 9L18 15", falling: "M6 9L12 15L18 9", more: "M12 5.5V18.5M5.5 12H18.5", less: "M5.5 12H18.5", whole: "M5 9.5V5H9.5M14.5 5H19V9.5M19 14.5V19H14.5M9.5 19H5V14.5",
+  play: ["1100000", "1111000", "1111110", "1111111", "1111110", "1111000", "1100000"], pause: ["0110110", "0110110", "0110110", "0110110", "0110110", "0110110", "0110110"],
+  back: ["0000100", "0001000", "0010000", "0100000", "0010000", "0001000", "0000100"], up: ["0000000", "0001000", "0011100", "0111110", "1111111", "0000000", "0000000"],
+  rising: ["0000000", "0001000", "0010100", "0100010", "1000001", "0000000", "0000000"], falling: ["0000000", "0000000", "1000001", "0100010", "0010100", "0001000", "0000000"],
+  more: ["0000000", "0001000", "0001000", "0111110", "0001000", "0001000", "0000000"], less: ["0000000", "0000000", "0000000", "0111110", "0000000", "0000000", "0000000"],
+  whole: ["1100011", "1000001", "0000000", "0000000", "0000000", "1000001", "1100011"],
 };
 export type IconName = keyof typeof DRAWN;
-export const Icon = ({ name }: { name: IconName }) => <svg className={`icon i-${name}`} viewBox="0 0 24 24" aria-hidden><path d={DRAWN[name]} /></svg>;
+export const Icon = ({ name }: { name: IconName }) => <svg className={`icon i-${name}`} viewBox="0 0 7 7" aria-hidden><path d={DRAWN[name].flatMap((row, y) => [...row].flatMap((on, x) => (on === "1" ? [`M${x} ${y}h1v1h-1z`] : []))).join("")} /></svg>;

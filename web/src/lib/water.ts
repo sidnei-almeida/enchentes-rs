@@ -88,11 +88,11 @@ void main() { uv = at * 2. - 1.; vec2 p = where_.xy + uv * where_.z; gl_Position
 in vec2 uv; uniform float time, fade, rings, radius; uniform vec3 ink; out vec4 color;
 void main() { // a stone in the water: rings that open, get thinner and die
   float r = length(uv); if (r > 1.) discard; float a = 0.;
-  for (int i = 0; i < 3; i++) { if (float(i) >= rings) break; float t = fract(time / 6.4 + float(i) / rings), at = 1. - pow(1. - t, 1.7), thick = mix(1.5, .7, t) / radius, far = (r - at) / thick;
+  for (int i = 0; i < 3; i++) { if (float(i) >= rings) break; float t = fract(time / 6.4 + float(i) / rings), at = 1. - pow(1. - t, 1.7), thick = mix(5., 3., t) / radius, far = (r - at) / thick;
     a += exp(-far * far) * (1. - t) * smoothstep(0., .08, t) * .8 + .1 * step(r, at) * (1. - t) * (r / at); }
   a = min(a, 1.) * fade; color = vec4(ink * a, a);
 }`];
-const INKS: Partial<Record<Grade, [number[], number, number]>> = { flood: [[0.95, 0.2, 0.2], 2, 44], alarm: [[0.95, 0.2, 0.2], 1, 34], attention: [[0.94, 0.58, 0.2], 1, 28] };
+const INKS: Partial<Record<Grade, [number[], number, number]>> = { flood: [[1, 0.44, 0.42], 3, 58], alarm: [[1, 0.44, 0.42], 2, 44], attention: [[0.94, 0.58, 0.2], 1, 32] };
 
 /** A line without the bends that nobody can see (Douglas and Peucker). */
 function simpler(line: number[][], rough: number): number[][] {
@@ -265,7 +265,7 @@ export class Water {
     if (calm > 0) for (const c of this.calls) {
       const [ink, rings, size] = INKS[c.grade] ?? [null, 0, 0]; if (!ink) continue;
       const { use, at } = this.wave, r = size * unit * (1 + Math.max(0, zoom - 6.5) * 0.35), x = across(c.lon) * kx + ox, y = down(c.lat) * ky + oy; if (x < -r || y < -r || x > w + r || y > h + r) continue;
-      gl.useProgram(use); gl.uniform4f(at.where_, x, y, r, 0); gl.uniform2f(at.view, w, h); gl.uniform1f(at.time, time + (c.lon * 7.3 + 600) % 6.4); gl.uniform1f(at.fade, calm); gl.uniform1f(at.rings, rings); gl.uniform1f(at.radius, r); gl.uniform3fv(at.ink, ink);
+      gl.useProgram(use); gl.uniform4f(at.where_, x, y, r, 0); gl.uniform2f(at.view, w, h); gl.uniform1f(at.time, time + (c.lon * 7.3 + 600) % 6.4); gl.uniform1f(at.fade, calm * (this.wanted ? 0.5 : 1)); gl.uniform1f(at.rings, rings); gl.uniform1f(at.radius, r); gl.uniform3fv(at.ink, ink);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
     gl.bindVertexArray(null);

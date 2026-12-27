@@ -18,7 +18,7 @@ import shapely
 from PIL import Image
 from rasterio import features
 from rasterio.transform import from_bounds
-from scipy.ndimage import distance_transform_edt, gaussian_filter
+from scipy.ndimage import binary_dilation, distance_transform_edt, gaussian_filter
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import dijkstra
 from shapely.geometry import shape
@@ -127,10 +127,16 @@ def place(slug: str, source: str, levels: list[int]) -> tuple[str, dict]:
     Image.fromarray(picture).save(path, lossless=True, quality=70, method=4)
     Image.fromarray(arrival(np.round(red), [one for one, weight in lines if weight == 1], frame, inside).astype("uint8")).save(OUT / slug / "arrive.webp", quality=95, method=6)
     # Where the study itself was cut the water does not end: the screen lets it fade out there.
-    low = np.argwhere((red > 0) & (red <= 250))
-    cut = [round(float(v), 4) for v in (low[:, 1].min() / size[1], low[:, 0].min() / size[0], low[:, 1].max() / size[1], low[:, 0].max() / size[0])]
+    cut = edge(red, bed)
     print(f"{slug}: {size[1]} x {size[0]}, {metres:.0f} m a spot, {path.stat().st_size // 1000} kB", flush=True)
     return slug, {"box": [round(v, 5) for v in box], "base": base, "top": top, "size": [size[1], size[0]], "metres": round(metres, 2), "cut": cut}
+
+
+def edge(red: np.ndarray, bed: np.ndarray) -> list[float]:
+    """Where the study ends on each side. The bed of the river does not count: it goes on after the study."""
+    tall, wide = red.shape
+    low = np.argwhere((red > 0) & (red <= 250) & ~binary_dilation(bed, iterations=8))
+    return [round(float(v), 4) for v in (low[:, 1].min() / wide, low[:, 0].min() / tall, low[:, 1].max() / wide, low[:, 0].max() / tall)]
 
 
 def main(only: list[str]) -> None:

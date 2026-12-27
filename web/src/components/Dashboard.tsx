@@ -6,9 +6,11 @@ import { metres, momentOf } from "@/lib/format";
 import { drawnOf, gradeOf, GRADES, hoursOf, isFresh, isStudied, levelOf, mostOf, share, summary, thingsOf, waterAt, type Grade } from "@/lib/risk";
 import type { Film, Flood, Place, State } from "@/lib/types";
 import type { Pool } from "@/lib/water";
+import { Lights } from "./chart";
 import { Flow, Small } from "./Flow";
 import { Homes } from "./Homes";
 import { Icon } from "./Icon";
+import { Num } from "./Num";
 import { Overview, Tally } from "./Overview";
 import { filmOf, isGreat, lastSeen, monthOf, PastChart, PastSide, Record as Ages, topOf } from "./PastFlood";
 import { BASINS, Rail, type View } from "./Rail";
@@ -108,6 +110,7 @@ export function Dashboard({ first }: { first: State }) {
   const list = places.map((p) => grades[p.slug]), go = (next: string) => choose(next === chosen && view === "now" ? null : next);
   return (
     <main className={`board ${view}`}>
+      <Lights />
       <Rail view={view} calling={calling} quiet={quiet} grades={grades} now={now} made={Math.max(0, ...places.map((p) => p.forecast?.made ?? 0))} chosen={slug} lit={lit} onOpen={open} onChoose={go} onLit={setLit} />
       {view === "score" ? <Scores places={quiet} chosen={chosen} onChoose={(s) => { setChosen(s); setView("now"); }} /> : (
         <section className="stage">
@@ -116,7 +119,7 @@ export function Dashboard({ first }: { first: State }) {
             {view === "now" && !place && <><h1>{summary(list).split(", ")[0]}</h1><Tally grades={list} /></>}
             {view === "now" && place && <button type="button" className="play" onClick={() => choose(null)}><Icon name="back" />Ver o estado todo</button>}
             {view === "rise" && place && <Climb place={place} cm={level} playing={playing} note={instead} onPlay={climb} />}
-            {view === "past" && place && flood && <div className="climb"><header><p><strong>{place.name}</strong> {film && hour !== null ? (seen ? momentOf(seen.at) : "antes da primeira leitura") : `no pico de ${monthOf(flood)}`}</p><b>{shown === null ? "sem leitura" : metres(shown)}</b>{film && <button type="button" className="play" onClick={watch}><Icon name={playing ? "pause" : "play"} />{playing ? "Pausar" : "Assistir"}</button>}</header>{instead && <p className="note">{instead}</p>}</div>}
+            {view === "past" && place && flood && <div className="climb"><header><p><strong>{place.name}</strong> {film && hour !== null ? (seen ? momentOf(seen.at) : "antes da primeira leitura") : `no pico de ${monthOf(flood)}`}</p><b><Num runs>{shown === null ? "sem leitura" : metres(shown)}</Num></b>{film && <button type="button" className="play" onClick={watch}><Icon name={playing ? "pause" : "play"} />{playing ? "Pausar" : "Assistir"}</button>}</header>{instead && <p className="note">{instead}</p>}</div>}
           </div>
           <aside className="panel side" data-cover>
             {view === "now" && (place ? <Now place={place} gauges={gauges} now={now} /> : <Overview places={places} gauges={gauges} now={now} onChoose={setChosen} />)}
@@ -125,7 +128,7 @@ export function Dashboard({ first }: { first: State }) {
           </aside>
           <section className="panel strip" data-cover>
             {view === "now" && place && <><h3>Últimos 3 dias e próximas {hoursOf(place)} horas em {place.name}</h3><Flow hours={place.hours} forecast={place.forecast} flood={place.flood} alert={place.alert} now={now} name={place.name} /></>}
-            {view === "now" && !place && <><h3>Os sete mais perto de inundar<small>3 dias e a previsão</small></h3>{nearest.length === 0 && <p className="empty">Nenhuma régua com leitura recente e previsão em dia.</p>}<div className="smalls">{nearest.map((p) => <button key={p.slug} type="button" onClick={() => setChosen(p.slug)} onPointerEnter={() => setLit(p.slug)} onPointerLeave={() => setLit(null)}><span>{p.name}</span><b>{metres(p.hours.at(-1)![1])}</b><em className={p.hours.at(-1)![1] >= p.flood ? "over" : ""}>{p.hours.at(-1)![1] >= p.flood ? `${metres(p.hours.at(-1)![1] - p.flood)} acima` : `faltam ${metres(p.flood - p.hours.at(-1)![1])}`}</em><Small hours={p.hours} forecast={p.forecast} flood={p.flood} usual={p.usual} now={now} /></button>)}</div></>}
+            {view === "now" && !place && <><h3>Os sete mais perto de inundar<small>3 dias e a previsão</small></h3>{nearest.length === 0 && <p className="empty">Nenhuma régua com leitura recente e previsão em dia.</p>}<div className="smalls">{nearest.map((p) => <button key={p.slug} type="button" onClick={() => setChosen(p.slug)} onPointerEnter={() => setLit(p.slug)} onPointerLeave={() => setLit(null)}><span>{p.name}</span><b><Num>{metres(p.hours.at(-1)![1])}</Num></b><em className={p.hours.at(-1)![1] >= p.flood ? "over" : ""}>{p.hours.at(-1)![1] >= p.flood ? `${metres(p.hours.at(-1)![1] - p.flood)} acima` : `faltam ${metres(p.flood - p.hours.at(-1)![1])}`}</em><Small hours={p.hours} forecast={p.forecast} flood={p.flood} usual={p.usual} now={now} /></button>)}</div></>}
             {view === "rise" && place && <><h3>{thingsOf(place) === "casas" ? "Casas" : "Construções"} alcançadas conforme o rio sobe</h3><Homes place={place} cm={level} onMove={move} /></>}
             {view === "past" && place && flood && (
               <div className="record-and-film">

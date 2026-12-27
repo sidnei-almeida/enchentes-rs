@@ -4,16 +4,19 @@ import { useId } from "react";
 import { metres } from "@/lib/format";
 import { reaches } from "@/lib/risk";
 import type { Place } from "@/lib/types";
-import { spread, useSize } from "./ui";
+import { pitch, spread, useSize } from "./ui";
 
 const MONTH = new Intl.DateTimeFormat("pt-BR", { month: "short", year: "numeric", timeZone: "America/Sao_Paulo" });
 
 /** The river's own ruler, standing in the water: the level now, the marks that matter and how high the great floods came. */
 export function Ruler({ place, cm, mute, ahead, onMove }: { place: Place; cm: number | null; /** The gauge fell silent: this was its last level. */ mute?: boolean; /** What the forecast says: likely and at most. */ ahead?: [number, number] | null; onMove?: (cm: number) => void }) {
-  const [box, { width, height, unit }] = useSize<HTMLDivElement>(), id = useId(), wave = 44 * unit;
+  const [box, { width, height, unit }] = useSize<HTMLDivElement>(), id = useId();
   const lowest = Math.min(place.attention ?? place.flood, ...place.hours.map((h) => h[1])), bottom = Math.max(0, Math.floor((lowest - 150) / 500) * 500), top = Math.ceil((reaches(place) + 60) / 100) * 100;
   const pad = 14 * unit, inner = height - pad * 2, y = (v: number) => pad + inner * (1 - (v - bottom) / (top - bottom));
-  const post = { x: 30 * unit, w: 30 * unit }, right = post.x + post.w, per = inner / ((top - bottom) / 100), every = per > 17 * unit ? 1 : per > 9 * unit ? 2 : 5;
+  const step = pitch(unit), across = Math.max(4, Math.round((30 * unit) / step)) * step, post = { x: Math.round(30 * unit), w: across }, right = post.x + post.w - 2, base = Math.round(y(bottom)), per = inner / ((top - bottom) / 100), every = per > 17 * unit ? 1 : per > 9 * unit ? 2 : 5;
+  /** Whole lights only. */
+  const lit = (v: number) => base - Math.round((base - y(Math.min(top, Math.max(bottom, v)))) / step) * step, hot = lit(place.flood), now = cm === null ? base : lit(cm), may = ahead ? Math.min(now, lit(ahead[1])) : now;
+  const column = (kind: string, from: number, to: number) => from < to && <rect key={kind} className={kind} x={post.x} width={post.w} y={from} height={to - from} fill={`url(#${id}${kind})`} />;
   const metresUp = Array.from({ length: (top - bottom) / 100 }, (_, i) => bottom + i * 100);
   const highest = [...place.floods].sort((a, b) => b.peak - a.peak).slice(0, 3);
   const marks = spread([
@@ -33,11 +36,8 @@ export function Ruler({ place, cm, mute, ahead, onMove }: { place: Place; cm: nu
     >
       {height > 0 && (
         <svg width={width} height={height} aria-hidden={!!onMove} role={onMove ? undefined : "img"} aria-label={onMove ? undefined : `Régua do rio em ${place.name}${cm === null ? "" : `: ${metres(cm)}`}`}>
-          <defs><clipPath id={id}><rect x={0} y={0} width={right} height={y(bottom) + pad} /></clipPath></defs>
-          <path className="staff" d={`M${right} ${y(top)}V${y(bottom)}`} />
-          <path className="ticks" d={metresUp.map((m) => `M${right} ${y(m)}h${-post.w * ((m / 100) % 5 ? 0.42 : 0.7)}${per > 13 * unit ? `M${right} ${y(m + 50)}h${-post.w * 0.2}` : ""}`).join("")} />
-          {ahead && ahead[1] > bottom && <g className={ahead[1] < place.flood ? "calm" : undefined}><rect className="most" x={right - 3 * unit} width={3 * unit} y={y(ahead[1])} height={Math.max(2, y(Math.max(bottom, Math.min(ahead[0], ahead[1]))) - y(ahead[1]))} /><line className="most-line" x1={right - post.w * 0.7} x2={right + 6 * unit} y1={y(ahead[1])} y2={y(ahead[1])} /></g>}
-          {cm !== null && <g clipPath={`url(#${id})`}><g className={`water ${mute ? "mute" : cm >= place.flood ? "over" : ""}`} style={{ transform: `translateY(${y(cm)}px)` }}><path d={`M${-wave} 0${`q${wave / 4} ${-2.4 * unit} ${wave / 2} 0t${wave / 2} 0`.repeat(4)}V${height * 2}H${-wave}Z`} style={{ "--wave": `${wave}px` } as React.CSSProperties} /></g></g>}
+          <defs>{["off", "wet", "mute", "over", "may", "calm"].map((kind) => <pattern key={kind} id={`${id}${kind}`} className={kind} x={post.x} y={base} width={step} height={step} patternUnits="userSpaceOnUse"><rect y={2} width={step - 2} height={step - 2} /></pattern>)}</defs>
+          {column("off", lit(top), may)}{column("calm", Math.max(may, hot), now)}{column("may", may, Math.min(hot, now))}{column("over", now, mute ? now : hot)}{column(mute ? "mute" : "wet", mute ? now : Math.max(now, hot), base)}
           {metresUp.map((m) => (m / 100) % every === 0 && <text key={m} className={`metre ${cm !== null && m < cm ? "in" : ""}`} x={post.x - 8 * unit} y={y(m)} dy="0.35em" textAnchor="end">{m / 100}</text>)}
           {marks.map((m) => (
             <g key={`${m.text}${m.value}`} className={`mark ${m.kind}`}>
@@ -45,7 +45,7 @@ export function Ruler({ place, cm, mute, ahead, onMove }: { place: Place; cm: nu
               <text x={right + 21 * unit} y={m.at} dy="0.35em">{m.text} <tspan>{metres(m.value, false)}</tspan></text>
             </g>
           ))}
-          {cm !== null && <g className="level" style={{ transform: `translateY(${y(cm)}px)` }}>{onMove ? <><line x1={0} x2={right + 6 * unit} y1={0} y2={0} /><rect x={post.x + 2 * unit} y={-5 * unit} width={post.w - 4 * unit} height={10 * unit} rx={5 * unit} /></> : <line x1={0} x2={right + 6 * unit} y1={0} y2={0} />}</g>}
+          {cm !== null && <g className="level" style={{ transform: `translateY(${y(cm)}px)` }}>{onMove ? <><line x1={post.x - 4 * unit} x2={right + 6 * unit} y1={0} y2={0} /><rect x={post.x - 4 * unit} y={-4 * unit} width={right - post.x + 8 * unit} height={8 * unit} /></> : <line x1={post.x - 4 * unit} x2={right + 6 * unit} y1={0} y2={0} />}</g>}
         </svg>
       )}
     </div>

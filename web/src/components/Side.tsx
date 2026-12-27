@@ -5,6 +5,7 @@ import { gradeOf, hoursOf, isFresh, isSpeaking, isRelief, isStudied, meansOf, mo
 import type { Gauge, Place, Warning } from "@/lib/types";
 import { Icon } from "./Icon";
 import { Badge } from "./Mark";
+import { Num } from "./Num";
 import { Ruler } from "./Ruler";
 import { Fact, Scroll } from "./ui";
 
@@ -80,7 +81,7 @@ export function Rise({ place, cm, onMove, onNow }: { place: Place; cm: number; o
         <Ruler place={place} cm={cm} onMove={onMove} />
         <Scroll>
           <dl>
-            <Fact label="Com o rio em" big note={over ? `${metres(cm - place.flood)} acima do nível de inundação` : `${metres(place.flood - cm)} abaixo do nível de inundação`}>{metres(cm)}</Fact>
+            <Fact label="Com o rio em" big runs note={over ? `${metres(cm - place.flood)} acima do nível de inundação` : `${metres(place.flood - cm)} abaixo do nível de inundação`}>{metres(cm)}</Fact>
             {step && <Fact label={`${Things(place)} alcançadas`} note={step.homeHigh ? (isRelief(place) ? "Contadas do alto, com galpões" : `Mais provável: ${count(step.home)}`) : `As primeiras são alcançadas perto de ${metres(place.flood)}.`}>{step.homeHigh ? `até ${count(step.homeHigh)}` : "nenhuma"}</Fact>}
             {over && step && !isRelief(place) && <Fact label="Tempo desde o nível de inundação" note={step.hours === null ? "Nenhuma enchente medida do começo ao fim chegou a este nível." : step.fastest! < step.hours ? `Na mais rápida, ${span(step.fastest!)}` : undefined}>{step.hours === null ? "sem medida" : span(step.hours)}</Fact>}
             <Fact label="Enchentes que chegaram aqui" note={`${place.floods.length} enchentes no registro, desde ${new Date(place.floods[0]?.start ?? 0).getFullYear()}`}>{over ? count(came) : "—"}</Fact>
@@ -100,7 +101,7 @@ export function Climb({ place, cm, playing, note, onPlay }: { place: Place; cm: 
   const step = stepAt(place, cm), rows: [string, number][] = [[thingsOf(place), step?.homeHigh ?? 0], ["escolas", step?.schoolHigh ?? 0], ["postos e clínicas", step?.healthHigh ?? 0], ...(place.streets.length ? [["ruas", place.streets.filter((s) => s.level <= cm).length] as [string, number]] : [])];
   return (
     <div className="climb">
-      <header><p><strong>{place.name}</strong> com o rio em</p><b>{metres(cm)}</b><button type="button" className="play" onClick={onPlay}><Icon name={playing ? "pause" : "play"} />{playing ? "Pausar" : "Simular a subida"}</button></header>
+      <header><p><strong>{place.name}</strong> com o rio em</p><b><Num runs>{metres(cm)}</Num></b><button type="button" className="play" onClick={onPlay}><Icon name={playing ? "pause" : "play"} />{playing ? "Pausar" : "Simular a subida"}</button></header>
       <ul>{rows.map(([name, n]) => <li key={name} className={n ? "" : "none"}><b>{n ? `até ${count(n)}` : "0"}</b><span>{name}</span></li>)}</ul>
       {note && <p className="note">{note}</p>}
     </div>
