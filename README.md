@@ -108,7 +108,7 @@ All the numbers are in [reports/metrics](reports/metrics), and the other charts 
 - **It is young.** The forecasts run live only since 26 December 2026. The numbers above are an exam on the past; the live ones are being kept, and will be scored.
 - **The average hides weak places.** In Iraí the alarm caught 10 of 18 floods, in Dona Francisca 10 of 13 and in Porto Alegre 2 of 4. Six places had only one or two floods in these years, which proves little.
 - **"May reach" is not a worst case.** With the water high, the river stayed below that level about 8 times in 10.
-- **Water on the map is an estimate.** The Taquari and Caí valleys have hydraulic studies of what each level reaches. In the other towns it comes from the relief, and the screen says so. Homes are always given as *up to*, on purpose.
+- **Water on the map is an estimate.** It is drawn from the relief, and so is the count of homes, except in seven towns of the Taquari and Caí valleys that have flood studies of their own. The screen says which is which, and homes are always given as *up to*, on purpose.
 - **Records stop where the gauges stopped.** The highest level kept for Porto Alegre in May 2024 is the last reading before its gauge failed. The real flood went higher, above five metres.
 - **After the peak it may stay too high.** In May 2024 the forecast for Muçum overshot by up to 8 metres while the water was already going down.
 
