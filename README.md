@@ -11,28 +11,28 @@
 
 <br>
 
-**River levels, flood forecasts and what the water reaches in Rio Grande do Sul, Brazil, from open data.**
+**Flood Watch RS: river levels, flood forecasts and what the water reaches in Rio Grande do Sul, Brazil, from open data.**
 
-[![Dashboard](https://img.shields.io/badge/dashboard-live-ff3244?style=flat-square&labelColor=0b0d0f)](https://painel-enchentes-rs.vercel.app)
+[![Dashboard](https://img.shields.io/badge/dashboard-live-ff3244?style=flat-square&labelColor=0b0d0f)](https://flood-watch-rs.vercel.app)
 [![Forecast](https://img.shields.io/github/actions/workflow/status/sidnei-almeida/enchentes-rs/live.yml?branch=main&style=flat-square&label=forecast&labelColor=0b0d0f&color=ff3244)](https://github.com/sidnei-almeida/enchentes-rs/actions/workflows/live.yml)
 [![Tests](https://img.shields.io/github/actions/workflow/status/sidnei-almeida/enchentes-rs/tests.yml?branch=main&style=flat-square&label=tests&labelColor=0b0d0f&color=ff3244)](https://github.com/sidnei-almeida/enchentes-rs/actions/workflows/tests.yml)
 [![Python](https://img.shields.io/badge/python-3.12+-ff3244?style=flat-square&labelColor=0b0d0f)](pyproject.toml)
 [![Next.js](https://img.shields.io/badge/next.js-16-ff3244?style=flat-square&labelColor=0b0d0f)](web)
 [![License](https://img.shields.io/badge/license-MIT-ff3244?style=flat-square&labelColor=0b0d0f)](LICENSE)
 
-[**Open the dashboard**](https://painel-enchentes-rs.vercel.app) · [Screens](#screens) · [Results](#how-well-it-works) · [Limits](#limits) · [How it works](#how-it-works) · [Run it](#run-it)
+[**Open the dashboard**](https://flood-watch-rs.vercel.app) · [Screens](#screens) · [Results](#how-well-it-works) · [Limits](#limits) · [How it works](#how-it-works) · [Run it](#run-it)
 
 </div>
 
 ---
 
-In September 2023 the Taquari rose more than six metres in three hours at Muçum, and its gauge stopped sending before the peak. In May 2024 the whole state went under. The readings of its rivers are public, but they say where the water is, not where it is going. Enchentes RS answers the two questions that come next: **will this river flood, and what will it reach?**
+In September 2023 the Taquari rose more than six metres in three hours at Muçum, and its gauge stopped sending before the peak. In May 2024 the whole state went under. The readings of its rivers are public, but they say where the water is, not where it is going. Flood Watch RS, *Enchentes RS* on its Portuguese dashboard, answers the two questions that come next: **will this river flood, and what will it reach?**
 
 | 33 | 48 hours | 256 of 274 | 25 hours |
 |:---:|:---:|:---:|:---:|
 | places with a known flood level, on nine river systems, and 200 more gauges | ahead, renewed every three hours | past floods had an alarm three hours or more before | before the flood, in half of them, when the alarm came |
 
-<a href="https://painel-enchentes-rs.vercel.app"><img src="docs/state.png" alt="The whole state on 26 December 2026, with three places flooding in the west: the map, who may flood next and when, and how many homes are within reach of the water" width="100%"></a>
+<a href="https://flood-watch-rs.vercel.app"><img src="docs/state.png" alt="The whole state on 26 December 2026, with three places flooding in the west: the map, who may flood next and when, and how many homes are within reach of the water" width="100%"></a>
 
 > [!IMPORTANT]
 > This is an independent study and does not replace the alerts of Defesa Civil. In danger in Brazil, call **199**. A warning here says where to look: a person checks the readings before acting. The dashboard is in Portuguese.
@@ -70,7 +70,7 @@ Before the alarm there is a level called *attention*, which comes earlier and is
 
 The Geological Survey of Brazil (SGB) keeps its bulletins public. Each forecast in them since 2022 was compared with the one made here for the same town, the same hour and the same time ahead: 832 pairs.
 
-| | Official bulletin | Enchentes RS |
+| | Official bulletin | Flood Watch RS |
 |:--|:--:|:--:|
 | Mean error, every forecast | 27 cm | **20 cm** |
 | Mean error, river rising | 54 cm | **37 cm** |
