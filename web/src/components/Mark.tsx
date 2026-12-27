@@ -1,7 +1,7 @@
 "use client";
 
 import { count, metres, speedOf } from "@/lib/format";
-import { isFresh, levelOf, mostOf, NAMES, silence, speedOfPlace, stepAt, thingsOf, type Grade } from "@/lib/risk";
+import { isFresh, levelOf, mostOf, NAMES, silence, speedOfPlace, stepAt, type Grade } from "@/lib/risk";
 import type { Place } from "@/lib/types";
 import { Small } from "./Flow";
 
@@ -32,7 +32,7 @@ export function Told({ place, grade, now }: { place: Place; grade: Grade; now: n
           <div><dt>Inunda em</dt><dd>{metres(place.flood)}</dd></div>
           <div><dt>Pode chegar a</dt><dd>{most === null ? "—" : metres(most)}</dd></div>
           <div><dt>Chuva em 24 h</dt><dd>{place.rain24 === null ? "—" : `${Math.round(place.rain24)} mm`}</dd></div>
-          {grade === "flood" && last !== null && <div className="hit"><dt>Alcançadas agora</dt><dd>até {count(stepAt(place, last)?.homeHigh ?? 0)} {thingsOf(place)}</dd></div>}
+          {grade === "flood" && last !== null && <div className="hit"><dt>Alcançadas agora</dt><dd>até {count(stepAt(place, last)?.homeHigh ?? 0)} casas</dd></div>}
         </dl>
       )}
     </>

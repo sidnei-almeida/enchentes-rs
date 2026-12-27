@@ -1,5 +1,6 @@
 import DRAWN from "./drawn.json";
 import { ago, metres } from "./format";
+import TOWN from "./town.json";
 import type { Gauge, Hour, Place, Step, Warning } from "./types";
 
 const HOUR = 3_600_000;
@@ -66,7 +67,7 @@ export function stepAt(p: Place, cm: number): Step | null {
 }
 /** How far a level is on the way from a common day (0) to the flood level (1). */
 export const share = (p: Place, cm: number) => (cm - p.usual) / (p.flood - p.usual);
-type Drawn = { from: string; levels: number[]; guess: boolean; steps?: number[][]; /** Floods that the radar saw there, and whether the satellites of May 2024 did. */ seen?: number; may?: boolean };
+type Drawn = { from: string; levels: number[]; guess: boolean; /** Floods that the radar saw there, and whether the satellites of May 2024 did. */ seen?: number; may?: boolean };
 /** The water that was drawn for a place, level by level, and whether the terrain had to say where it goes. */
 export const drawnOf = (p: Place) => (DRAWN as Record<string, Drawn>)[p.slug] ?? null;
 /** Who checked the water that was drawn. */
@@ -84,12 +85,29 @@ export function speedFrom(hours: Hour[]): number | null {
 export const speedOfPlace = (p: Place) => speedFrom(p.hours);
 export const reaches = (p: Place) => Math.max(p.steps.at(-1)?.level ?? 0, p.flood * 1.1, mostOf(p) ?? 0, ...p.hours.map((h) => h[1]), ...p.floods.map((f) => f.peak));
 /** An estimate is not exact to the last building: rounded up, two figures or so. */
-const rough = (n: number) => { const by = n < 20 ? 1 : n < 1000 ? 10 : n < 10_000 ? 100 : 1000; return Math.ceil(n / by) * by; };
-/** What each level reaches in a place that no study covers: every building on the water drawn from the terrain. */
-export const reliefOf = (slug: string): Step[] => ((DRAWN as Record<string, Drawn>)[slug]?.steps ?? []).map(([level, built, schools, health]) => ({ level, source: "relief" as const, home: rough(built), homeLow: rough(built), homeHigh: rough(built), schoolHigh: schools, healthHigh: health, floods: 0, hours: null, fastest: null }));
+export const rough = (n: number) => { const by = n < 20 ? 1 : n < 1000 ? 10 : n < 10_000 ? 100 : 1000; return Math.ceil(n / by) * by; };
+/** What there is under water at each level that is drawn, inside the municipality (pipeline/town.py): the same points as on the map. */
+type Town = { town: string; levels: number[]; home: number[]; firm: number[]; farm: number[]; school: number[]; health: number[]; safety: number[]; public: number[]; homes: number; firms: number };
+const townOf = (slug: string) => (TOWN as Record<string, Town>)[slug];
+/** The municipality of a place: two places in one share its homes. */
+export const cityOf = (slug: string) => townOf(slug)?.town ?? slug;
+/** What each level reaches in a place that no study covers: the homes of the census on the water drawn from the terrain. */
+export const reliefOf = (slug: string): Step[] => { const t = townOf(slug); return (t?.levels ?? []).map((level, i) => ({ level, source: "relief" as const, home: rough(t.home[i]), homeLow: rough(t.home[i]), homeHigh: rough(t.home[i]), schoolHigh: t.school[i], healthHigh: t.health[i], floods: 0, hours: null, fastest: null })); };
+export type Also = { school: number; health: number; safety: number; public: number; firm: number };
+/** What else is reached at a level. Always the next level drawn, like the homes. */
+export function alsoAt(p: Place, cm: number | null): Also | null {
+  const t = townOf(p.slug); if (!t || cm === null) return null;
+  const at = t.levels.findIndex((l) => l >= cm), i = at < 0 ? t.levels.length - 1 : at, on = cm >= Math.min(p.flood, t.levels[0]);
+  return { school: on ? t.school[i] : 0, health: on ? t.health[i] : 0, safety: on ? t.safety[i] : 0, public: on ? t.public[i] : 0, firm: on ? rough(t.firm[i]) : 0 };
+}
+/** All the homes of the municipality, and the part of them that some are. */
+export const homesIn = (p: Place) => townOf(p.slug)?.homes ?? 0;
+export const partOf = (p: Place, homes: number) => homes / Math.max(1, homesIn(p));
+/** All the rivers at once: 0 is the flood level of each one, 1 the highest that its gauge has on record. */
+export const levelAt = (p: Place, part: number) => { const top = Math.max(p.flood + 50, ...p.floods.map((f) => f.peak)); return Math.round((p.flood + part * (top - p.flood)) / 10) * 10; };
+/** The homes that a level reaches, none under the flood level of the study. */
+export const homesAt = (p: Place, cm: number | null) => (cm === null ? 0 : (stepAt(p, cm)?.homeHigh ?? 0));
 export const isRelief = (p: Place) => p.steps[0]?.source === "relief";
-/** What is counted there: homes come from the addresses of the census, buildings from the air and may be a shed. */
-export const thingsOf = (p: Place) => (isRelief(p) ? "construções" : "casas");
 /** Towns with walls against the river. */
 export const isWalled = (p: Place) => ["porto-alegre", "sao-leopoldo", "campo-bom"].includes(p.slug);
 /** Places where a study says what each level reaches. */

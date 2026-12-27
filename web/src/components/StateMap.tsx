@@ -4,8 +4,8 @@ import { Map as Chart, Marker, setWorkerUrl, type GeoJSONSource } from "maplibre
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ago, metres, signed, speedOf } from "@/lib/format";
-import { addIcons } from "@/lib/icons";
-import { ALONG, built, calling, DEPTHS, NOTHING, of, reachedOnly, service, STILL, STYLE } from "@/lib/mapStyle";
+import { addIcons, KINDS } from "@/lib/icons";
+import { ALONG, built, calling, DEPTHS, CALLED, first, HEATED, heated, NOTHING, of, reachedOnly, service, STILL, STYLE } from "@/lib/mapStyle";
 import { drawnOf, GRADES, isRelief, isSpeaking, isWalled, NAMES, rareOf, waterAt, type Grade } from "@/lib/risk";
 import type { Gauge, Place } from "@/lib/types";
 import { UNDER, Water as Moving, type Pool } from "@/lib/water";
@@ -29,7 +29,9 @@ const file = (path: string) => {
 
 export type Pin = { place: Place; grade: Grade; /** The level, as it is written. */ level: string };
 export type Water = { /** The level of the river that the water on the map belongs to. */ cm: number | null; /** What it is: now, forecast, tried or of an old flood. */ told: string; /** How far an old flood went: a file, and what it is. */ ran: string | null; ranTold: string; /** The level the forecast may get to, for the buildings. */ next: number | null; /** The water of now in the other places that are flooded. */ others: Pool[] };
-type Props = { pins: Pin[]; gauges: Gauge[]; now: number; water: Water; chosen: string | null; lit: string | null; /** Places that do not answer in this view are not on the map. */ only: Set<string> | null; /** Whether they are few because of a filter: with no town chosen the map goes to them. */ near: boolean; /** Warnings stand out on the map only in the view of now. */ warnings: boolean; onChoose: (slug: string | null) => void; onWhole: () => void; /** The first picture is there. */ onDrawn: (drawn: boolean) => void; onLit: (slug: string | null) => void };
+/** The whole state in one measure: how much of it each municipality has, from 0 to 1. */
+export type Heat = { of: [string, number][]; title: string; low: string; high: string };
+type Props = { pins: Pin[]; gauges: Gauge[]; now: number; water: Water; heat: Heat | null; chosen: string | null; lit: string | null; /** Places that do not answer in this view are not on the map. */ only: Set<string> | null; /** Whether they are few because of a filter: with no town chosen the map goes to them. */ near: boolean; /** Warnings stand out on the map only in the view of now. */ warnings: boolean; onChoose: (slug: string | null) => void; onWhole: () => void; /** The first picture is there. */ onDrawn: (drawn: boolean) => void; onLit: (slug: string | null) => void };
 type Spot = { x: number; y: number } | null;
 /** Where the chosen place is when it is not in front of the reader: out of sight, with the way to it, or too small. */
 type Away = { x: number; y: number; turn: number; out: boolean } | null;
@@ -101,7 +103,8 @@ function goTo(m: Chart, place: Place | null, gauges: Gauge[], picked: React.RefO
   picked.current = goal; m.once("moveend", () => { if (picked.current === goal) goal.zoom = m.getZoom(); });
 }
 
-export function StateMap({ pins: every, gauges, now, water, chosen, lit, only, near, warnings, onChoose, onWhole, onLit, onDrawn }: Props) {
+export function StateMap({ pins: every, gauges, now, water, heat, chosen, lit, only, near, warnings, onChoose, onWhole, onLit, onDrawn }: Props) {
+  const stand = warnings || heat !== null;
   const box = useRef<HTMLDivElement>(null), map = useRef<Chart | null>(null), moving = useRef<Moving | null>(null), limits = useRef<GeoJSON.Feature[]>([]), [ready, setReady] = useState(false), [failed, setFailed] = useState(false), [far, setFar] = useState(true);
   const [spots, setSpots] = useState<Record<string, Spot>>({}), [holders, setHolders] = useState<Record<string, HTMLElement>>({});
   const [over, setOver] = useState<{ kind: "gauge" | "place" | "service"; key: string; text?: string; level?: number; x: number; y: number; left: boolean; up: boolean } | null>(null);
@@ -167,9 +170,9 @@ export function StateMap({ pins: every, gauges, now, water, chosen, lit, only, n
   // The names find their places again when a level, a warning or a panel changes.
   useEffect(() => {
     order.current = [...pins].sort((a, b) => Number(b.place.slug === chosen) - Number(a.place.slug === chosen) || GRADES.indexOf(a.grade) - GRADES.indexOf(b.grade)).map((p) => p.place.slug);
-    hot.current = new Set(pins.filter((p) => warnings && HOT.includes(p.grade)).map((p) => p.place.slug));
+    hot.current = new Set(pins.filter((p) => stand && HOT.includes(p.grade)).map((p) => p.place.slug));
     box.current?.dispatchEvent(new Event("arrange"));
-  }, [pins, chosen, holders, ready, warnings, only]);
+  }, [pins, chosen, holders, ready, stand, only]);
 
   const own = useMemo(() => new Set(every.map((p) => p.place.gauge)), [every]);
   useEffect(() => {
@@ -203,7 +206,7 @@ export function StateMap({ pins: every, gauges, now, water, chosen, lit, only, n
 
   const { cm, told, ran, ranTold, next, others } = water, wet = place && cm !== null ? waterAt(place, cm) : null, deep = place && cm !== null && wet ? waterAt(place, cm - 200) : null;
   const still = ready && !flows, rest = wet ? Number(wet.split("/")[1]) : null;
-  useFile(map, ready, "ran", flows && next !== null ? null : ran); useFile(map, still, "flood", wet); useFile(map, still, "deep", deep); useFile(map, still, "now", others.map((o) => `${o.slug}/${o.rest}`).join(" ") || null);
+  useFile(map, ready, "ran", flows && next !== null ? null : ran); useFile(map, still, "flood", wet); useFile(map, still, "deep", deep); useFile(map, still, "now", (others.length < 9 && others.map((o) => `${o.slug}/${o.rest}`).join(" ")) || null);
   useEffect(() => { if (map.current && ready) for (const layer of STILL) map.current.setLayoutProperty(layer, "visibility", flows ? "none" : "visible"); }, [flows, ready]);
   const drawn = place && drawnOf(place) ? place.slug : null;
   useEffect(() => { if (ready) moving.current?.show([...(drawn ? [{ slug: drawn, cm, rest, next }] : []), ...others]); }, [ready, flows, drawn, cm, rest, next, others]);
@@ -219,12 +222,12 @@ export function StateMap({ pins: every, gauges, now, water, chosen, lit, only, n
   // Where the warnings are, and the municipality of the chosen place: a town is more than the point of its gauge.
   const calls = useMemo(() => (warnings ? pins.filter((p) => HOT.includes(p.grade)).map((p) => ({ slug: p.place.slug, lon: p.place.lon, lat: p.place.lat, grade: p.grade })) : []), [pins, warnings]);
   useEffect(() => { if (ready) moving.current?.warn(calls); }, [calls, ready, flows]);
-  const called = warnings ? pins.filter((p) => HOT.includes(p.grade)).map((p) => `${p.place.slug} ${p.grade}`).join() : "";
+  const warm = heat ? heat.of.map(([s, n]) => `${s} ${n.toFixed(2)}`).join() : null, called = warnings ? pins.filter((p) => HOT.includes(p.grade)).map((p) => `${p.place.slug} ${p.grade}`).join() : "";
   useEffect(() => {
     if (!map.current || !ready) return;
-    const color = calling(called ? called.split(",").map((one) => one.split(" ") as [string, Grade]) : []);
-    map.current.setPaintProperty("called", "fill-color", color); map.current.setPaintProperty("called-edge", "line-color", color);
-  }, [called, ready]);
+    const color = warm !== null ? heated(warm ? warm.split(",").map((one) => { const [s, n] = one.split(" "); return [s, Number(n)]; }) : []) : calling(called ? called.split(",").map((one) => one.split(" ") as [string, Grade]) : []);
+    map.current.setPaintProperty("called", "fill-color", color); map.current.setPaintProperty("called", "fill-opacity", warm !== null ? HEATED : CALLED); map.current.setPaintProperty("called-edge", "line-color", color);
+  }, [called, warm, ready]);
   useEffect(() => {
     if (!map.current || !ready) return;
     let live = true; map.current.setFilter("own-edge", of(slug ?? null));
@@ -237,7 +240,7 @@ export function StateMap({ pins: every, gauges, now, water, chosen, lit, only, n
   const reached = place && drawnOf(place) ? cm : null, asked = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!map.current || !ready) return;
-    const one = map.current, paint = () => { if (map.current !== one || asked.current !== (drawn ?? undefined)) return; one.setPaintProperty("built", "fill-color", built(reached, next)); one.setLayoutProperty("services", "icon-image", service(reached)); one.setPaintProperty("services", "icon-opacity", reachedOnly(reached)); };
+    const one = map.current, paint = () => { if (map.current !== one || asked.current !== (drawn ?? undefined)) return; one.setPaintProperty("built", "fill-color", built(reached, next)); one.setLayoutProperty("services", "icon-image", service(reached)); one.setLayoutProperty("services", "symbol-sort-key", first(reached)); one.setPaintProperty("services", "icon-opacity", reachedOnly(reached)); };
     const same = asked.current === (drawn ?? undefined); asked.current = drawn ?? undefined;
     if (same && flows) setTimeout(paint, 900); else paint();
   }, [reached, next, ready, drawn, flows]);
@@ -252,20 +255,20 @@ export function StateMap({ pins: every, gauges, now, water, chosen, lit, only, n
       {failed && <p className="nomap">Este navegador não conseguiu abrir o mapa. A lista ao lado e os números continuam valendo.</p>}
       {pins.map(({ place: p, grade, level: said }) => { const spot = spots[p.slug]; return holders[p.slug] && createPortal(
         <button
-          type="button" className={`pin ${grade} ${warnings && HOT.includes(grade) ? "hot" : ""} ${chosen === p.slug ? "chosen" : ""} ${lit === p.slug ? "lit" : ""}`}
+          type="button" className={`pin ${grade} ${heat ? "told" : ""} ${stand && HOT.includes(grade) ? "hot" : ""} ${chosen === p.slug ? "chosen" : ""} ${lit === p.slug ? "lit" : ""}`}
           aria-label={`${p.name}: ${NAMES[grade]}, ${said}`} aria-pressed={chosen === p.slug}
           onClick={(e) => { e.stopPropagation(); setOver(null); if (chosen === p.slug && map.current) goTo(map.current, p, gauges, picked, limits.current, null); else onChoose(p.slug); }} onPointerEnter={(e) => { onLit(p.slug); if (e.pointerType === "mouse" && warnings) point(p); }} onPointerLeave={() => { onLit(null); setOver(null); }} onFocus={() => onLit(p.slug)} onBlur={() => onLit(null)}
         >
-          <Sign grade={grade} />
+          <Sign grade={heat ? "none" : grade} />
           <span className={`tag ${spot ? "" : "away"}`} style={spot ? { transform: `translate(${spot.x}px, ${spot.y}px)` } : undefined}>
-            <span className="said"><b>{p.name}</b>{(chosen === p.slug || grade === "blind" || (warnings && HOT.includes(grade))) && <em>{said}</em>}</span>
+            <span className="said"><b>{p.name}</b>{(chosen === p.slug || grade === "blind" || (stand && HOT.includes(grade))) && said && <em>{said}</em>}</span>
           </span>
         </button>, holders[p.slug], p.slug); })}
       {over && (gauge || pointed || over.kind === "service") && (
         <div className={`about ${over.kind} ${over.left ? "left" : ""} ${over.up ? "up" : ""}`} style={{ left: over.x, top: over.y }}>
           {pointed && <Told place={pointed.place} grade={pointed.grade} now={now} />}
           {gauge && <GaugeTold gauge={gauge} now={now} helps={every.filter((p) => p.place.feeds.includes(gauge.code)).map((p) => p.place.name)} />}
-          {over.kind === "service" && <><header><b>{over.key}</b></header><p>{!over.level ? "A água não chega aqui em nenhum nível desenhado." : `A água chega com o rio em ${metres(over.level)}${reached !== null && over.level <= reached ? ": já alcançada neste nível." : "."}`}</p></>}
+          {over.kind === "service" && <><header><b>{over.key}</b></header>{over.text && KINDS[over.text] !== over.key && <p>{KINDS[over.text]}</p>}<p>{!over.level ? "A água não chega aqui em nenhum nível desenhado." : `A água chega com o rio em ${metres(over.level)}${reached !== null && over.level <= reached ? ": já alcançada neste nível." : "."}`}</p></>}
         </div>
       )}
       {place && away?.out && <button type="button" className="edge" style={{ left: away.x, top: away.y }} aria-label={`${place.name} está fora da tela: ir até lá`} onClick={() => map.current && goTo(map.current, place, gauges, picked, limits.current, null)}><i style={{ rotate: `${away.turn}rad` }}>➔</i>{place.name}</button>}
@@ -277,10 +280,11 @@ export function StateMap({ pins: every, gauges, now, water, chosen, lit, only, n
         <button type="button" aria-label="Ver o estado todo" onClick={() => { onWhole(); if (map.current) goTo(map.current, null, gauges, picked, limits.current, null); }}><Icon name="whole" /></button>
       </div>
       <div className="keys" data-cover>
+        {heat && heat.of.length > 0 && <p>{heat.title}: {heat.low}<i className="depths" style={{ background: "linear-gradient(90deg, #4a1a22, #ff3244)" }} />{heat.high}</p>}
         {wet && <p><i className="water" />{told}{guess ? ", estimada pelo relevo" : ""}</p>}
         {next !== null && ran && <p><i className="coming" />{ranTold}</p>}
         {next === null && ran && <p><i className="sight" />{ranTold}</p>}
-        {wet && <p>Construção com água: chegando<i className="depths" style={{ background: `linear-gradient(90deg, ${DEPTHS.map(([cm, c]) => `${c} ${cm / 6}%`).join(", ")})` }} />6 m ou mais{next !== null && ran && <><i className="hit may" />que a previsão alcança</>}</p>}
+        {wet && <p>Água na construção: rasa<i className="depths" style={{ background: `linear-gradient(90deg, ${DEPTHS.map(([cm, c]) => `${c} ${cm / 6}%`).join(", ")})` }} />6 m ou mais{next !== null && ran && <><i className="hit may" />que a previsão alcança</>}</p>}
         {place && isWalled(place) && (wet || ran) && <p>Os diques não entram na conta: atrás deles, é a água que viria se falhassem.</p>}
         {!place && rivers && gauges.length > 0 && <p><s><Icon name="rising" /></s>Régua subindo<s><Icon name="falling" /></s>baixando<s className="rare"><Icon name="rising" /></s>muito acima do comum</p>}
         {(place || rivers) && <p className="credit">OpenStreetMap, SGB, IPH-UFRGS, ANADEM, IBGE, Microsoft e Google</p>}

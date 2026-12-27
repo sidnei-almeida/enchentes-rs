@@ -1,4 +1,5 @@
 import type { ExpressionSpecification, StyleSpecification } from "maplibre-gl";
+import { KINDS } from "./icons";
 import type { Grade } from "./risk";
 import { UNDER } from "./water";
 
@@ -11,15 +12,20 @@ const polygon = ["==", ["geometry-type"], "Polygon"] as never;
 const by = (...stops: number[]) => ["interpolate", ["linear"], ["zoom"], ...stops] as never;
 const GROUND = "#0b0d0f", LAND = "#111417";
 
-/** Buildings: graphite while dry. Wet, they tell how deep the water is there: pale where it is arriving, darker the deeper it gets. */
-export const DEPTHS: [number, string][] = [[0, "#ffe9df"], [60, "#f4b3a0"], [150, "#e07a69"], [300, "#c44f46"], [600, "#9c3a37"]];
+/** Buildings: graphite while dry. Wet, they tell how deep the water is there: wine where it is arriving, the full red of the brand the deeper it gets. */
+export const DEPTHS: [number, string][] = [[0, "#8c2f39"], [60, "#a62f3b"], [150, "#c4303f"], [300, "#e13142"], [600, "#ff3244"]];
 export const built = (cm: number | null, next: number | null = null): ExpressionSpecification => (cm === null && next === null ? ["literal", "#2e2e33"] : ["case", ["==", ["get", "l"], 0], "#2e2e33", ["<=", ["get", "l"], cm ?? -1], ["interpolate", ["linear"], ["-", cm ?? 0, ["get", "l"]], ...DEPTHS.flat()], ["<=", ["get", "l"], next ?? -1], "#9c8782", "#36363c"]) as ExpressionSpecification;
 export const WARM: Partial<Record<Grade, string>> = { flood: "#ff3244", alarm: "rgba(255, 50, 68, 0.55)", attention: "rgba(240, 145, 47, 0.6)" };
 /** The municipalities that have a warning, in its colour. */
 export const calling = (all: [string, Grade][]): ExpressionSpecification => (all.length ? ["match", ["get", "s"], ...all.flatMap(([slug, grade]) => [slug, WARM[grade] ?? "rgba(0,0,0,0)"]), "rgba(0,0,0,0)"] : ["literal", "rgba(0,0,0,0)"]) as ExpressionSpecification;
+/** How strong each municipality is in what the whole state shows: from wine to the red of the brand. */
+export const heated = (all: [string, number][]): ExpressionSpecification => (all.length ? ["match", ["get", "s"], ...all.flatMap(([slug, n]) => [slug, `rgb(${[[74, 255], [26, 50], [34, 68]].map(([a, b]) => Math.round(a + (b - a) * n)).join(", ")})`]), "rgba(0,0,0,0)"] : ["literal", "rgba(0,0,0,0)"]) as ExpressionSpecification;
+export const HEATED = by(6, 0.62, 9, 0.4, UNDER, 0), CALLED = by(6, 0.1, 9, 0.08, UNDER, 0);
 /** From far only what the water has reached is on the map; the rest comes close to the streets. */
 export const reachedOnly = (cm: number | null): ExpressionSpecification => ["step", ["zoom"], ["case", ["all", [">", ["get", "l"], 0], ["<=", ["get", "l"], cm ?? -1]], 1, 0], 14, 1] as ExpressionSpecification;
 export const service = (cm: number | null): ExpressionSpecification => ["concat", ["get", "k"], ["case", ["all", [">", ["get", "l"], 0], ["<=", ["get", "l"], cm ?? -1]], "1", "0"]];
+/** Where the signs do not all fit, those with water come first, and among them a hospital before a shop. */
+export const first = (cm: number | null): ExpressionSpecification => ["+", ["case", ["all", [">", ["get", "l"], 0], ["<=", ["get", "l"], cm ?? -1]], 0, 20], ["match", ["get", "k"], ...Object.keys(KINDS).flatMap((k, i) => [k, i]), 19]] as unknown as ExpressionSpecification;
 export const of = (slug: string | null) => ["==", ["get", "s"], slug ?? ""] as never;
 
 /** The water that the map draws by itself where the moving water cannot run. */
@@ -39,7 +45,7 @@ export const STYLE: StyleSpecification = {
     { id: "places", type: "fill", source: "limits", paint: { "fill-color": "#ffffff", "fill-opacity": by(6, 0.035, 9.5, 0.02, UNDER, 0) } },
     { id: "lakes", type: "fill", source: "state", filter: ["==", ["get", "t"], "lake"], paint: { "fill-color": GROUND, "fill-opacity": by(9.5, 1, UNDER, 0.55) } },
     { id: "grid", type: "line", source: "grid", maxzoom: 10, paint: { "line-color": "#ffffff", "line-width": 0.7, "line-opacity": by(6, 0.055, 8.5, 0.045, 10, 0) } },
-    { id: "called", type: "fill", source: "limits", maxzoom: UNDER, paint: { "fill-color": calling([]), "fill-opacity": by(6, 0.1, 9, 0.08, UNDER, 0) } },
+    { id: "called", type: "fill", source: "limits", maxzoom: UNDER, paint: { "fill-color": calling([]), "fill-opacity": CALLED } },
     { id: "towns", type: "line", source: "state", filter: ["==", ["get", "t"], "town"], maxzoom: 11.5, paint: { "line-color": "#23272b", "line-width": by(6, 0.6, 9, 0.8, 13, 1) } },
     { id: "edge", type: "line", source: "state", filter: ["==", ["get", "t"], "state"], maxzoom: 11.5, layout: { "line-join": "round" }, paint: { "line-color": "#9ea1a4", "line-width": by(6, 0.9, 11, 0.8) } },
     { id: "streams", type: "line", source: "state", filter: river(3), paint: { "line-color": "#192226", "line-width": wide(0.6, 2) } },
@@ -63,7 +69,7 @@ export const STYLE: StyleSpecification = {
     { id: "lit-edge", type: "line", source: "limits", maxzoom: UNDER, filter: of(null), layout: { "line-join": "round" }, paint: { "line-color": "#c9c9cf", "line-width": by(6, 0.9, 12, 1.1) } },
     { id: "own-land", type: "line", source: "veil", minzoom: UNDER, filter: ["==", ["get", "l"], "edge"], layout: { "line-join": "round" }, paint: { "line-color": "#fbfcfe", "line-width": 1, "line-opacity": 0.75 } },
     { id: "own-edge", type: "line", source: "limits", maxzoom: UNDER, filter: of(null), layout: { "line-join": "round" }, paint: { "line-color": "#fbfcfe", "line-width": 1.1 } },
-    { id: "services", type: "symbol", source: "services", minzoom: 12, layout: { "icon-image": service(null), "icon-size": by(12, 0.55, 14, 0.9), "icon-allow-overlap": true, "text-field": ["step", ["zoom"], "", 14.4, ["get", "n"]], "text-font": FONT, "text-size": 11, "text-offset": [0, 1.1], "text-anchor": "top", "text-optional": true }, paint: { "icon-opacity": reachedOnly(null), "text-color": "#d6d6db", "text-halo-color": GROUND, "text-halo-width": 1.5 } },
+    { id: "services", type: "symbol", source: "services", minzoom: 12, layout: { "icon-image": service(null), "icon-size": by(12, 0.55, 14, 0.85), "icon-padding": 1, "symbol-sort-key": first(null), "text-field": ["step", ["zoom"], "", 14.8, ["get", "n"]], "text-font": FONT, "text-size": 11, "text-offset": [0, 1.1], "text-anchor": "top", "text-optional": true }, paint: { "icon-opacity": reachedOnly(null), "text-color": "#d6d6db", "text-halo-color": GROUND, "text-halo-width": 1.5 } },
     // Gauges with no official flood level: the arrow is where the river is going, white when it is higher than on 99 days of 100.
     { id: "gauges", type: "symbol", source: "gauges", layout: { "icon-image": ["get", "icon"], "icon-size": ["interpolate", ["linear"], ["zoom"], 6, ["match", ["get", "r"], 2, 0.6, 1, 0.52, 0.44], 10, ["match", ["get", "r"], 2, 0.95, 0.8]], "icon-allow-overlap": true, "icon-ignore-placement": true, "symbol-sort-key": ["get", "r"] }, paint: { "icon-opacity": ["step", ["zoom"], 0, 9.6, 1], "icon-opacity-transition": { duration: 900, delay: 0 } } },
     { id: "river-names", type: "symbol", source: "state", filter: ["all", ["==", ["get", "t"], "river"], ["<=", ["get", "s"], 2]], layout: { "symbol-placement": "line", "symbol-spacing": 460, "text-field": ["get", "n"], "text-font": FONT, "text-size": ["match", ["get", "s"], 1, 12.5, 11], "text-letter-spacing": 0.03, "text-offset": [0, -0.95], "text-max-angle": 30 }, paint: { "text-color": "#8a9ea6", "text-opacity": ["step", ["zoom"], 0, 9.6, 1], "text-opacity-transition": { duration: 900, delay: 0 }, "text-halo-color": LAND, "text-halo-width": 1.6 } },

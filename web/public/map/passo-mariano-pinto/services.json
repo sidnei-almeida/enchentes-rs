@@ -1,1 +1,1 @@
-{"type":"FeatureCollection","features":[]}
+{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"n":"Subestação Alegrete 3","k":"power","l":0,"o":0},"geometry":{"type":"Point","coordinates":[-56.03638,-29.38301]}},{"type":"Feature","properties":{"n":"Fazenda Bom Retiro","k":"public","l":0},"geometry":{"type":"Point","coordinates":[-56.1927,-29.3082]}},{"type":"Feature","properties":{"n":"Fazenda Santa Zélia","k":"public","l":0},"geometry":{"type":"Point","coordinates":[-55.88892,-29.30038]}}]}

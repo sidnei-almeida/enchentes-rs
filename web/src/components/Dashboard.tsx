@@ -4,8 +4,8 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ALL, BASINS, fits, gaugesOf, type Filter } from "@/lib/filter";
 import { lastSeen, momentsOf, paceAt, topOf } from "@/lib/film";
-import { metres, momentOf, speedOf } from "@/lib/format";
-import { drawnOf, gradeOf, GRADES, hoursOf, isFresh, isStudied, levelOf, MEANS, mostOf, NAMES, share, summary, thingsOf, waterAt, type Grade } from "@/lib/risk";
+import { count, metres, momentOf, speedOf } from "@/lib/format";
+import { drawnOf, gradeOf, GRADES, hoursOf, isFresh, isStudied, levelAt, levelOf, MEANS, mostOf, NAMES, share, summary, waterAt, type Grade } from "@/lib/risk";
 import type { Film, Flood, Place, State } from "@/lib/types";
 import type { Pool } from "@/lib/water";
 import { Flow, Small } from "./Flow";
@@ -13,16 +13,18 @@ import { Homes } from "./Homes";
 import { Icon } from "./Icon";
 import { Opening } from "./Emblem";
 import { Overview } from "./Overview";
+import { monthAt, monthName, Months, oldOf, OldFloods, overBy, type Old } from "./OldFloods";
 import { filmOf, isGreat, monthOf, PastChart, PastSide, Record as Ages } from "./PastFlood";
 import { Rail, type View } from "./Rail";
+import { ClimbAll, hitsAt, RiseAll, RiseAllChart } from "./RiseAll";
 import { Scores } from "./Scores";
 import { Climb, Now, Rise } from "./Side";
-import type { Water } from "./StateMap";
+import type { Heat, Water } from "./StateMap";
 
 const StateMap = dynamic(() => import("./StateMap").then((m) => m.StateMap), { ssr: false, loading: () => <div className="map" /> });
 /** Their levels are of now: the other views show other hours. */
 const EYES = ["mucum", "encantado", "estrela", "lajeado", "sao-sebastiao-do-cai", "montenegro"]; // the flood of 2024 as the satellites saw it
-const NO_GAUGES: State["gauges"] = [], NO_FILMS: Film[] = [], ALONG = Object.keys(BASINS), RANK = (g: Grade) => GRADES.indexOf(g);
+const NO_GAUGES: State["gauges"] = [], NO_FILMS: Film[] = [], NO_POOLS: Pool[] = [], ALONG = Object.keys(BASINS), RANK = (g: Grade) => GRADES.indexOf(g);
 
 const useGrades = (places: Place[], now: number) => useMemo(() => Object.fromEntries(places.map((p) => [p.slug, gradeOf(p, now)])) as Record<string, Grade>, [places, now]);
 
@@ -58,14 +60,30 @@ function useFilms(gauge: string | null, read: number): Film[] {
   return (gauge && kept[gauge]) || NO_FILMS;
 }
 
-/** The marks of the map. In the views about one place, `other` is the level it has there, not the one of now. */
-function usePins(places: Place[], grades: Record<string, Grade>, now: number, slug: string | null, other: number | null) {
-  return useMemo(() => places.map((p) => ({ place: p, grade: grades[p.slug], level: p.slug === slug ? (other === null ? "sem leitura" : metres(other)) : levelOf(p, now) })), [places, grades, now, slug, other]);
+/** The marks of the map. In the views about one place, `other` is the level it has there, not the one of now; in the ones about the whole state `said` has what is written at each place. */
+function usePins(places: Place[], grades: Record<string, Grade>, now: number, slug: string | null, other: number | null, said: Record<string, string> | null) {
+  return useMemo(() => places.map((p) => (said ? { place: p, grade: (said[p.slug] ? "flood" : "none") as Grade, level: said[p.slug] ?? "" } : { place: p, grade: grades[p.slug], level: p.slug === slug ? (other === null ? "sem leitura" : metres(other)) : levelOf(p, now) })), [places, grades, now, slug, other, said]);
+}
+/** What the map of the whole state shows in the views of the past and of the simulation: each municipality in a red as strong as its share, and its number. */
+function useWhole(places: Place[], view: View, open: boolean, month: number | null, part: number) {
+  return useMemo((): { heat: Heat | null; said: Record<string, string> | null; pools: Pool[]; only: Set<string> | null } => {
+    const pool = (all: { place: Place; cm: number }[]) => all.filter((o, i) => waterAt(o.place, o.cm) && all.findIndex((q) => q.place.gauge === o.place.gauge) === i).map(({ place: p, cm }): Pool => ({ slug: p.slug, cm, rest: Number(waterAt(p, cm)!.split("/")[1]), next: null }));
+    if (!open) return { heat: null, said: null, pools: NO_POOLS, only: null };
+    if (view === "rise") {
+      const hits = hitsAt(places, part).filter((h) => h.homes > 0);
+      return { heat: { of: hits.map((h) => [h.place.slug, Math.min(1, Math.log10(h.homes) / 4.6)]), title: "Casas alcançadas", low: "dezenas", high: "dezenas de milhares" }, said: Object.fromEntries(hits.map((h) => [h.place.slug, count(h.homes)])), pools: pool(places.map((p) => ({ place: p, cm: levelAt(p, part / 100) }))), only: null };
+    }
+    if (month === null) { const most = Math.max(1, ...places.map((p) => p.floods.length)); return { heat: { of: places.filter((p) => p.floods.length).map((p) => [p.slug, p.floods.length / most]), title: "Enchentes no registro", low: "1", high: String(most) }, said: {}, pools: NO_POOLS, only: null }; }
+    // The worst flood of each town in that month.
+    const worst = new Map<string, Old>(); for (const o of oldOf(places)) if (monthAt(o.flood.top) === month && overBy(o) > (worst.has(o.place.slug) ? overBy(worst.get(o.place.slug)!) : -1)) worst.set(o.place.slug, o);
+    const all = [...worst.values()];
+    return { heat: { of: all.map((o) => [o.place.slug, Math.min(1, 0.12 + overBy(o) / 1000)]), title: "Pico acima da inundação", low: "pouco", high: "10 m ou mais" }, said: Object.fromEntries(all.map((o) => [o.place.slug, metres(o.flood.peak)])), pools: pool(all.map((o) => ({ place: o.place, cm: o.flood.peak }))), only: new Set(worst.keys()) };
+  }, [places, view, open, month, part]);
 }
 
 export function Dashboard({ first }: { first: State }) {
   const [state, setState] = useState(first), [now, setNow] = useState(first.read), [view, setView] = useState<View>("now"), [chosen, setChosen] = useState<string | null>(null), [lit, setLit] = useState<string | null>(null), [filter, setFilter] = useState(ALL), [drawn, setDrawn] = useState(false);
-  const [tried, setTried] = useState<Record<string, number>>({}), [picked, setPicked] = useState<Record<string, number>>({}), [hour, setHour] = useState<number | null>(null), [playing, setPlaying] = useState(false);
+  const [tried, setTried] = useState<Record<string, number>>({}), [picked, setPicked] = useState<Record<string, number>>({}), [hour, setHour] = useState<number | null>(null), [playing, setPlaying] = useState(false), [month, setMonth] = useState<number | null>(null), [part, setPart] = useState(0);
 
   // The clock runs here, so that an old reading is seen growing old even when nothing new comes. It starts at once and so does the first
   // question: the page itself may have been kept for hours, and it must not pass for the river of now.
@@ -75,9 +93,9 @@ export function Dashboard({ first }: { first: State }) {
     return () => { clearInterval(tick); clearInterval(ask); clearTimeout(start); };
   }, []);
 
-  const { places, gauges } = state, grades = useGrades(places, now), { open: listed, order, some, nearest, only } = useSome(places, grades, view, filter), filtered = filter.basin !== null || filter.grade !== null;
-  // The views about one place always have one: the chosen, or the first of the filter.
-  const asked = places.find((p) => p.slug === chosen) ?? null, place = view === "now" || view === "score" || (asked && able(asked, view)) ? asked : ((filtered ? order[0] : null) ?? places.find((p) => p.slug === "mucum")!), slug = place?.slug ?? null;
+  const { places, gauges } = state, grades = useGrades(places, now), { open: listed, some, nearest, only } = useSome(places, grades, view, filter), filtered = filter.basin !== null || filter.grade !== null;
+  // With no town chosen every view is about the whole state, or about the river of the filter.
+  const asked = places.find((p) => p.slug === chosen) ?? null, place = asked && able(asked, view) ? asked : null, slug = place?.slug ?? null;
   const last = place?.hours.at(-1)?.[1] ?? null, ahead = place ? mostOf(place) : null, level = place ? (tried[place.slug] ?? place.flood) : 0;
 
   // An old flood opens at its peak: what it reached is what people look for first.
@@ -90,33 +108,39 @@ export function Dashboard({ first }: { first: State }) {
   const fresh = place ? isFresh(place, now) : false, coming = view === "now" && place && ahead !== null && ahead > (last ?? 0) ? ahead : null;
   const shown = !place ? null : view === "rise" ? level : view === "past" ? (film && hour !== null ? (seen?.cm ?? null) : flood!.peak) : fresh ? last : null;
   const told = shown === null ? "" : view === "now" ? `Água agora, com o rio em ${metres(shown)}` : `Água com o rio em ${metres(shown)}`, great = flood && isGreat(flood) && EYES.includes(slug!);
-  const others = useOthers(places, grades, view, slug);
+  const near = useOthers(places, grades, view, slug), whole = useWhole(some, view, !place && (view === "rise" || view === "past"), month, part), others = view === "now" ? near : whole.pools, kept = whole.only ?? only;
   const water: Water = {
     cm: shown, told, others, next: coming,
     ran: !place ? null : coming !== null ? waterAt(place, coming) : !flood || !drawnOf(place) ? null : great ? `${slug}/2024` : hour === null ? null : waterAt(place, flood.peak),
     ranTold: coming !== null ? `Até onde pode ir nas próximas ${hoursOf(place!)} horas, se o rio chegar a ${metres(coming)}` : !flood ? "" : great ? "Onde os satélites viram água em maio de 2024" : `Até onde a água foi com o pico de ${metres(flood.peak)}, calculado pelo nível`,
   };
-  const pins = usePins(places, grades, now, view === "now" ? null : slug, shown), heard = useMemo(() => gaugesOf(gauges, some, filter), [gauges, some, filter]);
-  // Another town is on screen than the one chosen before: say so, or it looks like a mistake.
-  const instead = asked && place && asked !== place ? `${asked.name} ainda não tem ${view === "rise" ? "estudo de onde a água chega" : "enchente no registro"}. Mostrando ${place.name}; escolha outra cidade na lista.` : null;
+  const pins = usePins(places, grades, now, view === "now" ? null : slug, shown, whole.said), heard = useMemo(() => gaugesOf(gauges, some, filter), [gauges, some, filter]);
 
   const move = (cm: number) => { if (slug) { setPlaying(false); setTried((t) => ({ ...t, [slug]: cm })); } };
   // The film starts by itself, from a few beats before its first hour: the map has to get to the town first.
   const roll = useCallback((beats: number) => { const still = matchMedia("(prefers-reduced-motion: reduce)").matches; setHour(still ? null : -beats); setPlaying(!still); }, []);
+  const start = () => { const still = matchMedia("(prefers-reduced-motion: reduce)").matches; setPart(still ? 100 : 0); setPlaying(!still); };
   const watchFlood = (f: Flood) => { if (slug) { setPicked((old) => ({ ...old, [slug]: f.start })); roll(5); } };
-  // In the views about one place a click on the empty map has nothing to clear.
-  const choose = useCallback((next: string | null) => { if (next || view === "now") { setChosen(next); if (view === "past") roll(16); else { setHour(null); setPlaying(false); } } }, [view, roll]);
-  const close = () => { setView("now"); setChosen(null); setHour(null); setPlaying(false); setFilter(ALL); };
-  // One step back at a time: from the town to its river, and from there to the state.
-  const back = useCallback(() => { if (view === "now" && chosen) choose(null); else if (view === "now") setFilter(ALL); }, [view, chosen, choose]);
+  const watchOld = (o: Old) => { setPicked((old) => ({ ...old, [o.place.slug]: o.flood.start })); setChosen(o.place.slug); roll(16); };
+  // From the whole state a town opens at what the state was showing there: the flood of that month, or the level that all the rivers were at.
+  const choose = useCallback((next: string | null) => {
+    const town = places.find((p) => p.slug === next); setChosen(next);
+    if (town && !chosen && view === "rise") setTried((t) => ({ ...t, [town.slug]: levelAt(town, part / 100) }));
+    if (town && !chosen && view === "past" && month !== null) { const then = town.floods.filter((f) => monthAt(f.top) === month); if (then.length) setPicked((old) => ({ ...old, [town.slug]: then.reduce((a, f) => (f.peak > a.peak ? f : a)).start })); }
+    if (town && view === "past") roll(16); else { setHour(null); setPlaying(false); }
+  }, [view, roll, places, chosen, month, part]);
+  const close = () => { choose(null); if (view === "now") setFilter(ALL); };
+  // One step back at a time: from the town to the state as it was, then the month, then the filter.
+  const back = useCallback(() => { if (chosen) choose(null); else if (view === "past" && month !== null) setMonth(null); else setFilter(ALL); }, [view, chosen, choose, month]);
   const narrow = (next: Filter) => { setFilter(next); setPlaying(false); setHour(null); if (view === "now" || !asked || !fits(asked, grades, next)) setChosen(null); };
   // A town that the filter leaves out was asked for by name: the filter gives way.
   const pick = (next: string) => { const one = places.find((p) => p.slug === next)!; if (!fits(one, grades, filter)) setFilter(ALL); choose(next === chosen && view === "now" ? null : next); if (view === "score") setChosen(next); };
-  const open = (next: View) => { setView(next); setPlaying(false); setHour(null); if (next === "past") roll(16); if (next === "score" || view === "score") setDrawn(false); };
+  const open = (next: View) => { const again = next === view, town = again ? null : asked; if (again) { setChosen(null); setMonth(null); } setView(next); setPlaying(false); setHour(null); if (next === "past" && town) roll(16); if (next === "rise" && !town) start(); if (next === "score" || view === "score") setDrawn(false); };
 
   const rolling = film !== null, top = place && isStudied(place) ? place.steps.at(-1)!.level : 0, low = place ? place.flood - 100 : 0;
   useEffect(() => {
-    if (!playing || !slug || (view === "past" && !rolling)) return;
+    if (!playing || (!slug && view !== "rise") || (view === "past" && !rolling)) return;
+    if (!slug) { const all = setInterval(() => setPart((p) => { if (p >= 100) { setPlaying(false); return 100; } return p + 1; }), 130); return () => clearInterval(all); }
     const step = view === "past"
       ? setInterval(() => setHour((i) => { const h = i ?? 0; if (h >= end) { setPlaying(false); return end; } return h < 0 ? h + 1 : Math.min(end, h + every); }), 150)
       : setInterval(() => setTried((t) => { const cm = t[slug] ?? low; if (cm >= top) { setPlaying(false); return t; } return { ...t, [slug]: Math.min(top, cm + 10) }; }), 110);
@@ -138,27 +162,33 @@ export function Dashboard({ first }: { first: State }) {
       {view === "score" ? <Scores places={some} where={where} chosen={chosen} onChoose={(s) => { setChosen(s); open("now"); }} onLit={setLit} /> : (
         <section className="stage">
           <div className="scene">
-          <StateMap pins={pins} gauges={view === "now" ? heard : NO_GAUGES} now={now} water={water} chosen={slug} lit={lit} only={only} near={filtered} warnings={view === "now"} onChoose={(next) => (next ? choose(next) : back())} onWhole={() => { choose(null); setFilter(ALL); }} onLit={setLit} onDrawn={setDrawn} />
+          <StateMap pins={pins} gauges={view === "now" ? heard : NO_GAUGES} now={now} water={water} heat={whole.heat} chosen={slug} lit={lit} only={kept} near={filtered && month === null} warnings={view === "now"} onChoose={(next) => (next ? choose(next) : back())} onWhole={() => { choose(null); setMonth(null); setFilter(ALL); }} onLit={setLit} onDrawn={setDrawn} />
           <Opening done={drawn} />
           <div className="head" data-cover>
             {view === "now" && !place && <><h1>{filter.grade ? `${NAMES[filter.grade]} em ${some.length} ${some.length === 1 ? "lugar" : "lugares"}` : summary(list).split(", ")[0]}</h1><p>{filter.grade ? MEANS[filter.grade] : (where ?? "Rio Grande do Sul")}{filter.grade && where ? ` ${where}.` : ""}{!filter.grade && `, ${some.length} ${some.length === 1 ? "lugar" : "lugares"}`}</p></>}
             {view === "now" && place && <button type="button" className="play" onClick={() => choose(null)}><Icon name="back" />{where ? `Voltar: ${where}` : "Ver o estado todo"}</button>}
-            {view === "rise" && place && <Climb place={place} cm={level} playing={playing} note={instead} onPlay={climb} />}
-            {view === "past" && place && flood && <div className="climb"><header><p><strong>{place.name}</strong> {film && hour !== null ? (seen ? momentOf(seen.at) : "antes da primeira leitura") : `no pico de ${monthOf(flood)}`}</p><b>{shown === null ? "sem leitura" : metres(shown)}</b>{film && <button type="button" className="play" onClick={watch}><Icon name={playing ? "pause" : "play"} />{playing ? "Pausar" : at >= end && hour !== null ? "Ver de novo" : "Assistir"}</button>}</header>{film && hour !== null && <p className="event">{latest ? latest.text : pace === null ? "sem leitura nesta hora" : speedOf(pace)}</p>}{instead && <p className="note">{instead}</p>}</div>}
+            {view === "rise" && place && <Climb place={place} cm={level} playing={playing} onPlay={climb} />}
+            {view === "rise" && !place && <ClimbAll places={some} part={part} playing={playing} onPlay={() => { if (!playing && part >= 100) setPart(0); setPlaying(!playing); }} />}
+            {view === "past" && !place && <><h1>{month === null ? "Onde mais inundou" : monthName(month)}</h1><p>{month === null ? `Enchentes no registro de cada cidade${where ? `, ${where}` : ""}` : `${whole.only?.size ?? 0} ${whole.only?.size === 1 ? "cidade inundada" : "cidades inundadas"}${where ? `, ${where}` : ""}`}</p></>}
+            {view === "past" && place && flood && <div className="climb"><header><p><strong>{place.name}</strong> {film && hour !== null ? (seen ? momentOf(seen.at) : "antes da primeira leitura") : `no pico de ${monthOf(flood)}`}</p><b>{shown === null ? "sem leitura" : metres(shown)}</b>{film && <button type="button" className="play" onClick={watch}><Icon name={playing ? "pause" : "play"} />{playing ? "Pausar" : at >= end && hour !== null ? "Ver de novo" : "Assistir"}</button>}</header>{film && hour !== null && <p className="event">{latest ? latest.text : pace === null ? "sem leitura nesta hora" : speedOf(pace)}</p>}</div>}
           </div>
           </div>
           <aside className="side">
             {view === "now" && (place ? <Now place={place} gauges={gauges} now={now} towns={towns} onClose={close} /> : <Overview places={some} gauges={heard} now={now} onChoose={choose} onLit={setLit} />)}
             {view === "rise" && place && <Rise place={place} cm={level} towns={towns} onMove={move} onNow={() => move(Math.round((last ?? place.flood) / 10) * 10)} onClose={close} />}
-            {view === "past" && place && flood && <PastSide film={film} flood={flood} place={place} towns={towns} at={hour === null ? null : at} onHour={(h) => { setPlaying(false); setHour(h); }} onFlood={watchFlood} onClose={close} />}
+            {view === "past" && place && flood && <PastSide film={film} flood={flood} place={place} towns={towns} at={hour === null ? null : at} onHour={(h) => { setPlaying(false); setHour(h); }} onFlood={watchFlood} onAll={close} />}
+            {view === "rise" && !place && <RiseAll places={some} part={part} where={where} onPart={(p) => { setPlaying(false); setPart(p); }} onOpen={choose} onLit={setLit} />}
+            {view === "past" && !place && <OldFloods places={some} wet={new Set(places.filter((p) => grades[p.slug] === "flood").map((p) => p.slug))} month={month} where={where} onMonth={setMonth} onOpen={watchOld} onLit={setLit} />}
           </aside>
           <section className="strip">
             {view === "now" && place && <><h3>Últimos 3 dias e próximas {hoursOf(place)} horas em {place.name}</h3><Flow hours={place.hours} forecast={place.forecast} flood={place.flood} alert={place.alert} now={now} name={place.name} /></>}
             {view === "now" && !place && <><h3>Mais perto de inundar<small>últimos 3 dias e a previsão</small></h3>{nearest.length === 0 && <p className="empty">Nenhuma régua deste filtro com leitura recente.</p>}<div className="smalls" style={{ "--n": Math.max(1, nearest.length) } as React.CSSProperties}>{nearest.map((p) => { const cm = p.hours.at(-1)![1], most = mostOf(p); return <button key={p.slug} type="button" onClick={() => choose(p.slug)} onPointerEnter={() => setLit(p.slug)} onPointerLeave={() => setLit(null)}><span>{p.name}</span><b>{metres(cm)}</b><em className={cm >= p.flood ? "over" : ""}>{cm >= p.flood ? `${metres(cm - p.flood)} acima` : `faltam ${metres(p.flood - cm)}`}</em>{most !== null && <em className={most >= p.flood ? "over" : ""}>até {metres(most)}</em>}<Small hours={p.hours} forecast={p.forecast} flood={p.flood} usual={p.usual} now={now} days /></button>; })}</div></>}
-            {view === "rise" && place && <><h3>{thingsOf(place) === "casas" ? "Casas" : "Construções"} alcançadas conforme o rio sobe</h3><Homes place={place} cm={level} onMove={move} /></>}
+            {view === "rise" && place && <><h3>Casas alcançadas conforme o rio sobe</h3><Homes place={place} cm={level} onMove={move} /></>}
+            {view === "rise" && !place && <><h3>Casas alcançadas com todos os rios subindo juntos<small>do nível de inundação até a maior enchente de cada um</small></h3><RiseAllChart places={some} part={part} onPart={(p) => { setPlaying(false); setPart(p); }} /></>}
+            {view === "past" && !place && <><h3>Enchentes mês a mês<small>clique num mês para ver quem inundou</small></h3><Months places={some} month={month} onMonth={setMonth} /></>}
             {view === "past" && place && flood && (
               <div className="record-and-film">
-                <div><h3>{floods.length} enchentes no registro<small>acima do nível de inundação</small></h3><Ages place={place} chosen={flood} onChoose={watchFlood} /></div>
+                <div><h3>{floods.length === 1 ? "1 enchente" : `${floods.length} enchentes`} em {place.name}<small>{floods.length > 1 ? "clique em outra para ver" : "a única no registro"}</small></h3><Ages place={place} chosen={flood} onChoose={watchFlood} /></div>
                 <div>{film ? <><h3 className="lines"><i className="came" />medido na régua{film.middle && <><i className="told" />provável, dito 12 horas mais cedo<i className="fan" />até onde podia chegar</>}</h3><PastChart film={film} place={place} moments={moments} at={hour === null ? null : at} title={monthOf(flood)} onAt={(i) => { setPlaying(false); setHour(i); }} /></> : null}</div>
               </div>
             )}

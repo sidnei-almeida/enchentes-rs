@@ -10,8 +10,10 @@ import { Sign } from "./Mark";
 /** The towns that a view can show, down the rivers, and the ones that the arrows go through. */
 export type Towns = { all: Place[]; near: Place[]; grades: Record<string, Grade>; now: number; onChoose: (slug: string) => void; onLit: (slug: string | null) => void };
 
+/** What the arrows go through when it is not the towns: the floods of one of them. */
+export type Turn = { name: string; back: (() => void) | null; next: (() => void) | null };
 /** Who is on screen, over the cards, and the way to another town: the name opens all of them, the arrows go down the river. */
-export function Who({ place, line, towns, onClose, children }: { place: Place; line: React.ReactNode; towns: Towns; /** Leaves the town: the map goes back to the whole state. */ onClose: () => void; children?: React.ReactNode }) {
+export function Who({ place, line, towns, turn, onClose, children }: { place: Place; line: React.ReactNode; towns: Towns; turn?: Turn; /** Leaves the town: the map goes back to the whole state. */ onClose: () => void; children?: React.ReactNode }) {
   const [open, setOpen] = useState(false), box = useRef<HTMLElement>(null), { all, near, grades, now, onChoose, onLit } = towns;
   useEffect(() => {
     if (!open) return;
@@ -26,7 +28,7 @@ export function Who({ place, line, towns, onClose, children }: { place: Place; l
     <header className="who" ref={box}>
       <h2><button type="button" className="other" aria-expanded={open} aria-haspopup="true" onClick={() => setOpen(!open)}>{place.name}<Icon name="falling" /></button><small>{place.river}</small></h2>
       <div className="acts">{children}
-      <div className="turn"><button type="button" aria-label={`Cidade anterior: ${next(-1).name}`} onClick={() => take(next(-1))}><Icon name="back" /></button><button type="button" aria-label={`Próxima cidade: ${next(1).name}`} onClick={() => take(next(1))}><Icon name="open" /></button><button type="button" className="shut" aria-label="Fechar e ver o estado todo" onClick={onClose}><Icon name="close" /></button></div></div>
+      <div className="turn"><button type="button" aria-label={turn ? `${turn.name} anterior` : `Cidade anterior: ${next(-1).name}`} disabled={turn && !turn.back} onClick={turn ? () => turn.back?.() : () => take(next(-1))}><Icon name="back" /></button><button type="button" aria-label={turn ? `${turn.name} seguinte` : `Próxima cidade: ${next(1).name}`} disabled={turn && !turn.next} onClick={turn ? () => turn.next?.() : () => take(next(1))}><Icon name="open" /></button><button type="button" className="shut" aria-label="Fechar e ver o estado todo" onClick={onClose}><Icon name="close" /></button></div></div>
       <p>{line}</p>
       {open && (
         <div className="all-towns">

@@ -1,5 +1,5 @@
 import { count, metres, span } from "./format";
-import { isRelief, NAMES, stepAt } from "./risk";
+import { NAMES, stepAt } from "./risk";
 import type { Film, Flood, Place } from "./types";
 
 const HOUR = 3_600_000, ORDER = ["observation", "attention", "alarm"] as const;
@@ -35,7 +35,7 @@ export function momentsOf(film: Film, flood: Flood, place: Place, most: number):
   let fast = { by: 0, i: 0 }; for (let i = 3; i <= Math.max(top, start); i++) if (line[i] !== null && line[i - 3] !== null && line[i]! - line[i - 3]! > fast.by) fast = { by: line[i]! - line[i - 3]!, i };
   if (fast.by >= 30) add(fast.i, "step", `Subiu ${metres(fast.by)} em 3 horas`);
 
-  const step = stepAt(place, line[top] ?? 0), reached = step?.homeHigh ? `, até ${count(step.homeHigh)} ${isRelief(place) ? "construções" : "casas"} alcançadas` : "", later = flood.peak - (line[top] ?? 0) > 30;
+  const step = stepAt(place, line[top] ?? 0), reached = step?.homeHigh ? `, até ${count(step.homeHigh)} casas alcançadas` : "", later = flood.peak - (line[top] ?? 0) > 30;
   if (film.ended || top < end - 3) add(top, later ? "step" : "top", later ? "Máximo que a régua mediu" : `Pico${film.ended ? "" : " até agora"}${reached}`);
   let quiet = -1; for (let i = start; i <= end - 5; i++) if (line[i] === null && line[i - 1] !== null && line.slice(i, i + 6).every((c) => c === null)) { quiet = i; break; }
   if (quiet > 0) { out.push({ i: quiet, at: time(quiet), kind: "mute", text: "A régua parou de enviar", cm: null }); const again = line.findIndex((c, i) => i > quiet && c !== null); if (again > 0) add(again, "step", "A régua voltou a enviar"); }

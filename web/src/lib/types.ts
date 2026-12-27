@@ -3,7 +3,7 @@ export type Warning = "none" | "observation" | "attention" | "alarm";
 export type Hour = [at: number, cm: number];
 
 export type Step = {
-  level: number; source: "outline" | "satellite" | "terrain" | "countryside" | /** Buildings, not homes, and from the terrain alone. */ "relief";
+  level: number; source: "outline" | "satellite" | "terrain" | "countryside" | /** From the terrain alone, where there is no study. */ "relief";
   home: number; homeLow: number; homeHigh: number; schoolHigh: number; healthHigh: number;
   /** Floods on record that got here, and the hours they took from the flood level: the usual and the fastest. */
   floods: number; hours: number | null; fastest: number | null;

@@ -56,7 +56,7 @@ function Reached({ places, now, onChoose, onLit }: Rows) {
   const homes = (p: Place, cm: number) => (cm >= p.flood ? (stepAt(p, cm)?.homeHigh ?? 0) : 0);
   const rows = places.filter((p) => p.steps.length && p.floods.length).map((p) => { const last = isFresh(p, now) ? p.hours.at(-1)![1] : 0, is = homes(p, last), may = homes(p, Math.max(last, mostOf(p) ?? 0)); return { p, is, may, great: homes(p, Math.max(...p.floods.map((f) => f.peak))) }; }).sort((a, b) => b.may - a.may || b.great - a.great).slice(0, 8);
   return (
-    <Card title="Casas e construções ao alcance" note="até">
+    <Card title="Casas ao alcance da água" note="até">
       {!rows.length && <p className="hint">Ainda não há estudo de onde a água chega nas cidades deste filtro.</p>}
       {rows.length > 0 && <div className="reached" style={{ "--rows": rows.length + 1 } as React.CSSProperties}>
         <p><span /><em>agora</em><em>previsão</em><em>recorde</em></p>
