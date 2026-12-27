@@ -145,7 +145,7 @@ cd web && npm ci
 echo "NEON_URL=postgres://..." > .env.local
 npm run dev                            # http://127.0.0.1:3220
 
-cd .. && uv sync && uv run pytest      # the pipeline and its tests
+cd .. && uv sync --group risk && uv run --no-sync pytest   # the pipeline and its tests
 ```
 
 <details>
