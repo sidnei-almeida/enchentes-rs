@@ -137,7 +137,7 @@ def main() -> None:
     base, state, log = (Path(a).resolve() for a in sys.argv[1:4])
     local = datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=3)
     hourly = readings(base, state / "all", quiet(log, local))
-    hourly.filter(pl.col("at") > local - timedelta(days=SHOWN)).drop_nulls("truth").write_parquet(state / "now.parquet")
+    hourly.filter(pl.col("at") > local - timedelta(days=SHOWN)).drop_nulls("level").write_parquet(state / "now.parquet")
     hour = np.datetime64(local.replace(minute=0, second=0, microsecond=0), "h")
     first = hour - np.timedelta64(24 * 36, "h")
     at = np.arange(first, hour + np.timedelta64(1, "h"))

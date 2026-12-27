@@ -9,7 +9,7 @@ export type Step = {
   floods: number; hours: number | null; fastest: number | null;
 };
 export type Street = { name: string; bridge: boolean; main: boolean; level: number };
-export type Flood = { start: number; /** When it was highest. Where nobody measured it, a day after the start, which is good enough for the month. */ top: number; peak: number; speed: number | null; observation: number | null; attention: number | null; alarm: number | null };
+export type Flood = { start: number; /** When it was highest. Where nobody measured it, a day after the start, which is good enough for the month. */ top: number; /** The hour of the top was measured. */ timed: boolean; peak: number; speed: number | null; observation: number | null; attention: number | null; alarm: number | null };
 export type Score = { years: number; floods: number; warned: number; median: number; falseWarnings: number; falsePerYear: number };
 /** What was said for some hours after `hour`: likely, and at most. Twelve hours in the two steep valleys, two days in the slower rivers. */
 export type Forecast = { hour: number; made: number; warning: Warning; gauge: string; ahead: { h: number; cm: number; high: number }[] };
@@ -25,6 +25,6 @@ export type Place = {
   hours: Hour[]; rain24: number | null; forecast: Forecast | null; /** Gauges above whose water passes by here. */ feeds: string[];
   /** What each level reaches: from a study, or counted on the water drawn from the terrain. */ steps: Step[]; streets: Street[]; floods: Flood[]; scores: Partial<Record<Warning, Score>>;
 };
-/** An old flood, hour by hour: what came, and what the forecast had said twelve hours before. */
-export type Film = { slug: string; flood: string; from: string; came: (number | null)[]; middle: (number | null)[]; high: (number | null)[] };
+/** A flood hour by hour from `begins`: what came and, where somebody was already forecasting, what had been said twelve hours before. */
+export type Film = { start: number; begins: number; /** The river has been back for three days. */ ended: boolean; came: (number | null)[]; middle: (number | null)[] | null; high: (number | null)[] | null };
 export type State = { read: number; places: Place[]; gauges: Gauge[] };

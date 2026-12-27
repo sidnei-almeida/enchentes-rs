@@ -2,19 +2,19 @@
 
 `fixed` writes what changes with a study (places, homes at each level, speed of the rise, streets, past floods, how the warnings did).
 `live <log>` adds the forecasts that pipeline/live.py and pipeline/state_live.py kept in a folder. `now <file>` adds the last days of every gauge,
-which pipeline/state_live.py leaves in a file. `recent` adds the last weeks of the checked readings.
+which pipeline/state_live.py leaves in a file, and the floods that they show, with their films. `recent` adds the last weeks of the checked readings.
 Needs NEON_URL. Run: python -m pipeline.store fixed <base> | recent | live <log> | now <file>
 """
 import json
 import os
 import sys
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import polars as pl
 import psycopg
 
-from pipeline import state
+from pipeline import films, state
 from pipeline.towns import LEVELS
 
 PLACES = {  # slug: name, gauge, river, valley, order from the head of the valley, lon, lat
@@ -33,6 +33,7 @@ TABLES = {
     "risk": "slug text, level int, source text, home int, home_low int, home_high int, school int, school_high int, health int, health_high int, floods int, hours real, hours_fastest real, primary key (slug, level)",
     "streets": "slug text, street text, bridge boolean, kind text, level int, primary key (slug, street, bridge)",
     "floods": "slug text, start timestamp, peak_cm int, hours_to_peak real, cm_per_hour real, observation_h int, attention_h int, alarm_h int, primary key (slug, start)",
+    "films": "gauge text, start timestamp, begins timestamp, ended boolean, came int[], middle int[], high int[], primary key (gauge, start)",
     "scores": "slug text, warning text, years int, floods int, warned int, median_hours real, false_warnings int, false_per_year real, primary key (slug, warning)",
     "past": "slug text, flood text, at timestamp, came real, middle_6h real, high_6h real, middle_12h real, high_12h real, primary key (slug, flood, at)",
     "readings": "code text, at timestamp, cm real, rain real, primary key (code, at)",
@@ -42,8 +43,8 @@ NOVA = [("observation", 6, 12, 12, 21.0, 30, 5.0), ("attention", 6, 12, 12, 9.5,
 KEPT = 45  # days of readings
 
 
-def put(link: psycopg.Connection, table: str, rows: pl.DataFrame, whole: bool = False) -> None:
-    """Writes the rows over the ones with the same key. `whole` first empties the table: what it had and is not here any more is gone."""
+def put(link: psycopg.Connection, table: str, rows: pl.DataFrame, whole: bool = False, until: datetime | None = None) -> None:
+    """Writes the rows over the ones with the same key. `whole` first empties the table: what it had and is not here any more is gone. `until` leaves what started later."""
     columns = [c.split()[0] for c in TABLES[table].split(", primary key (")[0].split(", ")]
     keys = TABLES[table].split("primary key (")[1].rstrip(")").split(", ") if "primary key (" in TABLES[table] else columns[:1]
     # A hole in the data is an empty cell, never a NaN: the screen would draw one as a number.
@@ -57,7 +58,7 @@ def put(link: psycopg.Connection, table: str, rows: pl.DataFrame, whole: bool = 
             for row in rows.iter_rows():
                 copy.write_row(row)
         if whole:
-            cursor.execute(f"delete from {table}")
+            cursor.execute(f"delete from {table}" + (" where start <= %s" if until else ""), (until,) if until else None)
         rest = [c for c in columns if c not in keys]
         cursor.execute(f"insert into {table} ({', '.join(columns)}) select {', '.join(columns)} from fresh on conflict ({', '.join(keys)}) do update set {', '.join(f'{c} = excluded.{c}' for c in rest)}")
     link.commit()
@@ -89,8 +90,11 @@ def fixed(link: psycopg.Connection, base: Path) -> None:
     warned = pl.read_csv("reports/metrics/floods.csv", try_parse_dates=True).select("town", start=pl.col("flood").cast(pl.Datetime("us")), observation_h="observation_hours", attention_h="attention_hours", alarm_h="alarm_hours")
     warned = pl.concat([warned, warned.filter(pl.col("town") == "Estrela").with_columns(town=pl.lit("Lajeado"))])
     rose = pl.read_csv("data/rise.csv", try_parse_dates=True).with_columns(pl.col("start").cast(pl.Datetime("us")), pl.col("peak_cm").cast(pl.Int32))
-    others = pl.read_csv("reports/metrics/state-floods.csv", try_parse_dates=True).with_columns(pl.col("start").cast(pl.Datetime("us")), pl.col("peak_cm").cast(pl.Int32))
-    put(link, "floods", pl.concat([named(rose.join(warned, on=["town", "start"], how="left")), named(others)], how="diagonal_relaxed").with_columns(pl.col("observation_h").cast(pl.Int32)), whole=True)
+    others = pl.read_parquet("data/floods.parquet").with_columns(pl.col("peak_cm").cast(pl.Int32))
+    # The floods that the live runs found after the end of this history stay.
+    end = pl.scan_parquet("data/hourly.parquet").select(pl.col("at").max()).collect().item()
+    put(link, "films", pl.read_parquet("data/films.parquet"), whole=True, until=end)
+    put(link, "floods", pl.concat([named(rose.join(warned, on=["town", "start"], how="left")), named(others)], how="diagonal_relaxed").with_columns(pl.col("observation_h").cast(pl.Int32)), whole=True, until=end)
     scores = named(pl.read_csv("reports/metrics/towns.csv")).select("slug", "years", "floods", "false_warnings", "median_hours", warning="level", warned="warned_3h_or_more", false_per_year="false_per_year")
     nova = pl.DataFrame([("nova-palmira", *row) for row in NOVA], orient="row", schema=["slug", "warning", "years", "floods", "warned", "median_hours", "false_warnings", "false_per_year"])
     twin = scores.filter(pl.col("slug") == "estrela").with_columns(slug=pl.lit("lajeado"))  # the same gauge
@@ -116,10 +120,14 @@ def live(link: psycopg.Connection, log: Path) -> None:
 
 def now(link: psycopg.Connection, file: Path) -> None:
     """The last days again at every run: what was late, or lost while ANA was down, comes in the next one."""
-    put(link, "readings", pl.read_parquet(file).select("code", "at", "rain", cm="truth").drop_nulls("cm"))
+    read = pl.read_parquet(file).select("code", "at", "rain", cm="truth")
+    put(link, "readings", read.drop_nulls("cm"))
     with link.cursor() as cursor:
+        # A reading that looked right and was refused later, with the ones that came after it.
+        cursor.executemany("delete from readings where code = %s and at = %s", read.filter(pl.col("cm").is_null()).select("code", "at").rows())
         cursor.execute("delete from readings where at < (select max(at) from readings) - make_interval(days => %s)", (KEPT,))
     link.commit()
+    films.grow(link)
 
 
 def address() -> str:

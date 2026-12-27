@@ -1,15 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { hourOf, metres, weekday } from "@/lib/format";
+import { dayName, hourOf, metres, weekday } from "@/lib/format";
 import type { Forecast, Hour } from "@/lib/types";
-import { curve, River, type Dot } from "./chart";
+import { curve, River, Trace, type Dot } from "./chart";
 import { useSize } from "./ui";
 
 const HOUR = 3_600_000;
 type Line = { at: number; cm: number };
-/** Broken where the gauge was silent for longer than three hours: a silence is not a straight line. */
-const dotsOf = (points: Line[], x: (t: number) => number, y: (v: number) => number): Dot[] => points.map((p, i) => ({ x: x(p.at), y: y(p.cm), gap: i > 0 && p.at - points[i - 1].at > 3.5 * HOUR }));
+/** Broken where the gauge was silent for longer than three hours: a silence is not a straight line. One that is read twice a day is joined from reading to reading. */
+function dotsOf(points: Line[], x: (t: number) => number, y: (v: number) => number): Dot[] {
+  const gaps = points.slice(1).map((p, i) => p.at - points[i].at).sort((a, b) => a - b), most = (gaps[gaps.length >> 1] ?? HOUR) > 3 * HOUR ? 14.5 * HOUR : 3.5 * HOUR;
+  return points.map((p, i) => ({ x: x(p.at), y: y(p.cm), gap: i > 0 && p.at - points[i - 1].at > most }));
+}
+const midnightOf = (t: number) => Math.floor((t - 3 * HOUR) / (24 * HOUR)) * 24 * HOUR + 3 * HOUR;
 
 /** The last three days of the river and the hours of the forecast. */
 export function Flow({ hours, forecast, flood, alert, now, name }: { hours: Hour[]; forecast: Forecast | null; flood: number; alert: number | null; now: number; name: string }) {
@@ -20,7 +24,7 @@ export function Flow({ hours, forecast, flood, alert, now, name }: { hours: Hour
   const low = Math.max(0, Math.floor((least - 30) / 50) * 50), high = near ? Math.max(flood + 60, most + 60) : Math.max(low + 200, most + (most - least) * 0.35 + 40);
   const pad = { l: 52 * unit, r: 18 * unit, t: 18 * unit, b: 24 * unit }, x = (t: number) => pad.l + ((t - start) / (end - start)) * (width - pad.l - pad.r), y = (v: number) => pad.t + (1 - (v - low) / (high - low)) * (height - pad.t - pad.b);
   const step = [20, 50, 100, 200, 300, 500].find((s) => (high - low) / s <= Math.max(2, height / (52 * unit))) ?? 1000, ticks = Array.from({ length: Math.floor(high / step) - Math.ceil(low / step) + 1 }, (_, i) => (Math.ceil(low / step) + i) * step);
-  const midnight = (t: number) => Math.floor((t - 3 * HOUR) / (24 * HOUR)) * 24 * HOUR + 3 * HOUR, days = [1, 2, 3, 4, 5].map((d) => midnight(start) + d * 24 * HOUR).filter((t) => t < end);
+  const midnight = midnightOf, days = [1, 2, 3, 4, 5].map((d) => midnight(start) + d * 24 * HOUR).filter((t) => t < end);
   const points = [...seen, ...said], at = over === null ? null : points.reduce((a, b) => (Math.abs(b.at - over) < Math.abs(a.at - over) ? b : a), points[0]);
   // An old reading does not lead to the forecast: nobody knows what the river did in between.
   const from = last && forecast && forecast.hour - last.at < 6 * HOUR ? [last] : [];
@@ -49,20 +53,33 @@ export function Flow({ hours, forecast, flood, alert, now, name }: { hours: Hour
   );
 }
 
-/** One place in a small frame, against its own flood level: all of them can be compared. */
-export function Small({ hours, forecast, flood, usual, now }: { hours: Hour[]; forecast: Forecast | null; flood: number; usual: number; now: number }) {
+/** One place in a small frame, against its own flood level: all of them can be compared. `days` writes the days under it and the levels on it. */
+export function Small({ hours, forecast, flood, usual, now, days = false }: { hours: Hour[]; forecast: Forecast | null; flood: number; usual: number; now: number; days?: boolean }) {
   const [box, { width, height, unit }] = useSize<HTMLDivElement>(), start = now - 72 * HOUR, end = now + (forecast?.ahead.at(-1)?.h ?? 12) * HOUR;
-  const seen = hours.filter(([at]) => at >= start).map(([at, cm]) => ({ at, cm })), last = seen.at(-1), top = Math.max(flood * 1.08, ...seen.map((p) => p.cm), ...(forecast?.ahead.map((a) => a.high) ?? [])), low = Math.min(usual, ...seen.map((p) => p.cm)) - (flood - usual) * 0.12;
-  const x = (t: number) => ((t - start) / (end - start)) * width, y = (v: number) => 3 * unit + (1 - (v - low) / (top - low)) * (height - 4 * unit);
+  const seen = hours.filter(([at]) => at >= start).map(([at, cm]) => ({ at, cm })), last = seen.at(-1), top = Math.max(flood + (flood - usual) * 0.08, ...seen.map((p) => p.cm), ...(forecast?.ahead.map((a) => a.high) ?? [])), low = Math.min(usual, ...seen.map((p) => p.cm)) - (flood - usual) * 0.12;
+  const head = (days ? 15 : 3) * unit, bottom = height - (days ? 17 : 1) * unit, x = (t: number) => ((t - start) / (end - start)) * width, y = (v: number) => head + (1 - (v - low) / (top - low)) * (bottom - head);
+  // An old reading does not lead to the forecast.
+  const said = forecast && last ? forecast.ahead.map((a) => ({ at: forecast.hour + a.h * HOUR, cm: a.cm, high: a.high })).filter((p) => p.at > last.at) : [], ahead = [...(said.length && forecast!.hour - last!.at < 6 * HOUR ? [{ ...last!, high: last!.cm }] : []), ...said];
+  const up = ahead.map((p) => ({ x: x(p.at), y: y(Math.max(p.high, p.cm)) })), fan = said.length ? `${curve(up)}L${[...ahead].reverse().map((p) => `${x(p.at).toFixed(1)} ${y(p.cm).toFixed(1)}`).join("L")}Z` : "", peak = said.reduce((a: (typeof said)[number] | null, p) => (a && a.high >= p.high ? a : p), null), hot = peak !== null && peak.high >= flood;
+  const midnights = [1, 2, 3, 4, 5].map((d) => midnightOf(start) + d * 24 * HOUR).filter((t) => t < end), wide = 24 * HOUR;
+  // The name of the flood level goes where no line passes: over it at one end or the other, or under it.
+  const wall = y(flood), room = 74 * unit, free = (from: number, to: number, a: number, b: number) => ![...seen.map((p) => ({ x: x(p.at), y: y(p.cm) })), ...up].some((p) => p.x >= from && p.x <= to && p.y > a && p.y < b), over = [wall - 17 * unit, wall + 1] as const;
+  const name = free(0, room, ...over) ? { x: 0, y: wall - 5 * unit, end: false } : free(width - room, width, ...over) ? { x: width, y: wall - 5 * unit, end: true } : free(width - room, width, wall, wall + 16 * unit) ? { x: width, y: wall + 12 * unit, end: true } : free(0, room, wall, wall + 16 * unit) ? { x: 0, y: wall + 12 * unit, end: false } : null;
   return (
     <div ref={box} className="small">
       {!last && <em>sem leitura</em>}
-      {width > 0 && last && (
+      {width > 0 && height > 20 && last && (
         <svg width={width} height={height} aria-hidden>
-          <River dots={dotsOf(seen, x, y)} bottom={height} width={width} flood={y(flood)} unit={unit} thick={1.6} />
+          {days && <g className="grid"><line x1={0} x2={width} y1={bottom} y2={bottom} />{midnights.map((t) => <line key={t} x1={x(t)} x2={x(t)} y1={head} y2={bottom} />)}
+            {[midnightOf(start), ...midnights].map((t) => { const a = Math.max(x(t), 0), b = Math.min(x(t + wide), width); return b - a > 24 * unit && <text key={t} className={now >= t && now < t + wide ? "today" : ""} x={(a + b) / 2} y={height - 3 * unit} textAnchor="middle">{now >= t && now < t + wide ? "hoje" : dayName(t + 12 * HOUR)}</text>; })}</g>}
+          <g className={hot ? undefined : "calm"}><path className="fan" d={fan} /></g>
+          <Trace dots={dotsOf(seen, x, y)} bottom={bottom} width={width} flood={y(flood)} unit={unit} />
           <line className="limit" x1={0} x2={width} y1={y(flood)} y2={y(flood)} />
-          {forecast && <path className="told" d={curve([...(forecast.hour - last.at < 6 * HOUR ? [{ x: x(last.at), y: y(last.cm) }] : []), ...forecast.ahead.map((a) => ({ x: x(forecast.hour + a.h * HOUR), y: y(a.high) })).filter((d) => d.x > x(last.at))])} />}
-          <circle className="here" cx={x(last.at)} cy={y(last.cm)} r={2.1 * unit} />
+          <g className={hot ? undefined : "calm"}><path className="most" d={curve(up)} /></g>
+          {days && <line className="at" x1={x(last.at)} x2={x(last.at)} y1={y(last.cm)} y2={bottom} />}
+          <circle className="here" cx={x(last.at)} cy={y(last.cm)} r={2.4 * unit} />
+          {days && name && <text className="level" x={name.x} y={name.y} textAnchor={name.end ? "end" : "start"}>inunda {metres(flood, false)}</text>}
+          {days && peak && up.length > 0 && <g className={`peak ${hot ? "" : "calm"}`}><circle cx={x(peak.at)} cy={y(Math.max(peak.high, peak.cm))} r={2 * unit} /></g>}
         </svg>
       )}
     </div>

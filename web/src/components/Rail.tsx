@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { BASINS, find, fits, type Filter } from "@/lib/filter";
-import { ago } from "@/lib/format";
+import { ago, hourOf } from "@/lib/format";
 import { GRADES, isFresh, levelOf, MEANS, NAMES, speedOfPlace, type Grade } from "@/lib/risk";
 import type { Place } from "@/lib/types";
 import { Name } from "./Emblem";
@@ -13,6 +13,8 @@ import { Scroll } from "./ui";
 export const VIEWS = { now: "Situação", rise: "Se o rio subir", past: "Enchentes passadas", score: "Acertos" };
 export type View = keyof typeof VIEWS;
 
+/** The runs come every three hours: after this, one was missed. */
+const LATE = 5 * 3_600_000;
 type Props = { view: View; /** The ones that have something to show in this view. */ places: Place[]; grades: Record<string, Grade>; filter: Filter; now: number; made: number; chosen: Place | null; lit: string | null; onOpen: (view: View) => void; onFilter: (filter: Filter) => void; onChoose: (slug: string) => void; onLit: (slug: string | null) => void };
 
 /** The bar on the left: where to go, and what the whole panel is about. It never hides anything: a river opens to show its towns. */
@@ -54,7 +56,7 @@ export function Rail({ view, places, grades, filter, now, made, chosen, lit, onO
           </>}
         </Scroll>
       </section>
-      <footer><p>Previsão <b>{made ? ago(now - made) : "fora do ar"}</b></p><p>Defesa Civil <b>199</b></p><small>Não substitui a Defesa Civil.</small></footer>
+      <footer><p className={made && now - made < LATE ? "" : "late"}><i />{made ? <>Previsão de <b>{hourOf(made)}</b><em>{ago(now - made)}</em></> : "Previsão fora do ar"}</p><div><b>199</b><p>Defesa Civil<small>Em perigo, ligue. Este painel não a substitui.</small></p></div></footer>
     </aside>
   );
 }

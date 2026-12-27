@@ -3,7 +3,8 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ALL, BASINS, fits, gaugesOf, type Filter } from "@/lib/filter";
-import { metres, momentOf } from "@/lib/format";
+import { lastSeen, momentsOf, paceAt, topOf } from "@/lib/film";
+import { metres, momentOf, speedOf } from "@/lib/format";
 import { drawnOf, gradeOf, GRADES, hoursOf, isFresh, isStudied, levelOf, MEANS, mostOf, NAMES, share, summary, thingsOf, waterAt, type Grade } from "@/lib/risk";
 import type { Film, Flood, Place, State } from "@/lib/types";
 import type { Pool } from "@/lib/water";
@@ -12,7 +13,7 @@ import { Homes } from "./Homes";
 import { Icon } from "./Icon";
 import { Opening } from "./Emblem";
 import { Overview } from "./Overview";
-import { filmOf, isGreat, lastSeen, monthOf, PastChart, PastSide, Record as Ages, topOf } from "./PastFlood";
+import { filmOf, isGreat, monthOf, PastChart, PastSide, Record as Ages } from "./PastFlood";
 import { Rail, type View } from "./Rail";
 import { Scores } from "./Scores";
 import { Climb, Now, Rise } from "./Side";
@@ -45,13 +46,25 @@ const useOthers = (places: Place[], grades: Record<string, Grade>, view: View, s
   return some.filter((p, i) => p.gauge !== mine && some.findIndex((q) => q.gauge === p.gauge) === i).map((p): Pool => { const cm = p.hours.at(-1)![1]; return { slug: p.slug, cm, rest: Number(waterAt(p, cm)!.split("/")[1]), next: null }; });
 }, [places, grades, view, slug]);
 
+/** The floods of a gauge hour by hour, asked again with the rest: the one of today is still growing. */
+function useFilms(gauge: string | null, read: number): Film[] {
+  const [kept, setKept] = useState<Record<string, Film[]>>({});
+  useEffect(() => {
+    if (!gauge) return;
+    let on = true;
+    fetch(`/api/films?gauge=${gauge}`).then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then((f: Film[]) => { if (on) setKept((old) => ({ ...old, [gauge]: f })); }).catch(() => {});
+    return () => { on = false; };
+  }, [gauge, read]);
+  return (gauge && kept[gauge]) || NO_FILMS;
+}
+
 /** The marks of the map. In the views about one place, `other` is the level it has there, not the one of now. */
 function usePins(places: Place[], grades: Record<string, Grade>, now: number, slug: string | null, other: number | null) {
   return useMemo(() => places.map((p) => ({ place: p, grade: grades[p.slug], level: p.slug === slug ? (other === null ? "sem leitura" : metres(other)) : levelOf(p, now) })), [places, grades, now, slug, other]);
 }
 
 export function Dashboard({ first }: { first: State }) {
-  const [state, setState] = useState(first), [films, setFilms] = useState(NO_FILMS), [now, setNow] = useState(first.read), [view, setView] = useState<View>("now"), [chosen, setChosen] = useState<string | null>(null), [lit, setLit] = useState<string | null>(null), [filter, setFilter] = useState(ALL), [drawn, setDrawn] = useState(false);
+  const [state, setState] = useState(first), [now, setNow] = useState(first.read), [view, setView] = useState<View>("now"), [chosen, setChosen] = useState<string | null>(null), [lit, setLit] = useState<string | null>(null), [filter, setFilter] = useState(ALL), [drawn, setDrawn] = useState(false);
   const [tried, setTried] = useState<Record<string, number>>({}), [picked, setPicked] = useState<Record<string, number>>({}), [hour, setHour] = useState<number | null>(null), [playing, setPlaying] = useState(false);
 
   // The clock runs here, so that an old reading is seen growing old even when nothing new comes. It starts at once and so does the first
@@ -59,7 +72,6 @@ export function Dashboard({ first }: { first: State }) {
   useEffect(() => {
     const look = () => setNow(Date.now()), load = () => { fetch("/api/state").then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then((s: State) => { setState((old) => (s.read >= old.read ? s : old)); look(); }).catch(look); };
     const tick = setInterval(look, 30_000), ask = setInterval(load, 300_000), start = setTimeout(() => { look(); load(); }, 0);
-    fetch("/map/films.json").then((r) => (r.ok ? r.json() : NO_FILMS)).then(setFilms).catch(() => {});
     return () => { clearInterval(tick); clearInterval(ask); clearTimeout(start); };
   }, []);
 
@@ -70,7 +82,9 @@ export function Dashboard({ first }: { first: State }) {
 
   // An old flood opens at its peak: what it reached is what people look for first.
   const floods = place?.floods ?? [], flood: Flood | null = view === "past" ? (floods.find((f) => f.start === picked[slug!]) ?? floods.reduce((a: Flood | null, f) => (a && a.peak >= f.peak ? a : f), null)) : null;
-  const film = place && flood ? filmOf(films, places, place, flood) : null, end = film ? film.came.length - 1 : 0, at = film ? Math.min(hour ?? topOf(film), end) : 0, seen = film && hour !== null ? lastSeen(film, at) : null;
+  const films = useFilms(view === "past" ? (place?.gauge ?? null) : null, state.read), film = flood ? filmOf(films, flood) : null, end = film ? film.came.length - 1 : 0, at = film ? Math.min(Math.max(0, hour ?? topOf(film)), end) : 0, seen = film && hour !== null ? lastSeen(film, at) : null;
+  // A flood of five days and one of two months take about the same time to watch.
+  const every = Math.max(1, Math.round(end / 170)), moments = film && flood && place ? momentsOf(film, flood, place, 8) : [], latest = moments.findLast((m) => m.i <= at && at - m.i <= Math.max(5, every * 8)), pace = film ? paceAt(film, at) : null;
 
   // Now: the water of this hour, and apart from it how far the forecast says it may go.
   const fresh = place ? isFresh(place, now) : false, coming = view === "now" && place && ahead !== null && ahead > (last ?? 0) ? ahead : null;
@@ -87,25 +101,29 @@ export function Dashboard({ first }: { first: State }) {
   const instead = asked && place && asked !== place ? `${asked.name} ainda não tem ${view === "rise" ? "estudo de onde a água chega" : "enchente no registro"}. Mostrando ${place.name}; escolha outra cidade na lista.` : null;
 
   const move = (cm: number) => { if (slug) { setPlaying(false); setTried((t) => ({ ...t, [slug]: cm })); } };
+  // The film starts by itself, from a few beats before its first hour: the map has to get to the town first.
+  const roll = useCallback((beats: number) => { const still = matchMedia("(prefers-reduced-motion: reduce)").matches; setHour(still ? null : -beats); setPlaying(!still); }, []);
+  const watchFlood = (f: Flood) => { if (slug) { setPicked((old) => ({ ...old, [slug]: f.start })); roll(5); } };
   // In the views about one place a click on the empty map has nothing to clear.
-  const choose = useCallback((next: string | null) => { if (next || view === "now") { setChosen(next); setHour(null); setPlaying(false); } }, [view]);
+  const choose = useCallback((next: string | null) => { if (next || view === "now") { setChosen(next); if (view === "past") roll(16); else { setHour(null); setPlaying(false); } } }, [view, roll]);
+  const close = () => { setView("now"); setChosen(null); setHour(null); setPlaying(false); setFilter(ALL); };
   // One step back at a time: from the town to its river, and from there to the state.
   const back = useCallback(() => { if (view === "now" && chosen) choose(null); else if (view === "now") setFilter(ALL); }, [view, chosen, choose]);
   const narrow = (next: Filter) => { setFilter(next); setPlaying(false); setHour(null); if (view === "now" || !asked || !fits(asked, grades, next)) setChosen(null); };
   // A town that the filter leaves out was asked for by name: the filter gives way.
   const pick = (next: string) => { const one = places.find((p) => p.slug === next)!; if (!fits(one, grades, filter)) setFilter(ALL); choose(next === chosen && view === "now" ? null : next); if (view === "score") setChosen(next); };
-  const open = (next: View) => { setView(next); setPlaying(false); setHour(null); if (next === "score" || view === "score") setDrawn(false); };
+  const open = (next: View) => { setView(next); setPlaying(false); setHour(null); if (next === "past") roll(16); if (next === "score" || view === "score") setDrawn(false); };
 
-  const top = place && isStudied(place) ? place.steps.at(-1)!.level : 0, low = place ? place.flood - 100 : 0;
+  const rolling = film !== null, top = place && isStudied(place) ? place.steps.at(-1)!.level : 0, low = place ? place.flood - 100 : 0;
   useEffect(() => {
-    if (!playing || !slug) return;
+    if (!playing || !slug || (view === "past" && !rolling)) return;
     const step = view === "past"
-      ? setInterval(() => setHour((i) => { if ((i ?? 0) >= end) { setPlaying(false); return i; } return (i ?? 0) + 1; }), 160)
+      ? setInterval(() => setHour((i) => { const h = i ?? 0; if (h >= end) { setPlaying(false); return end; } return h < 0 ? h + 1 : Math.min(end, h + every); }), 150)
       : setInterval(() => setTried((t) => { const cm = t[slug] ?? low; if (cm >= top) { setPlaying(false); return t; } return { ...t, [slug]: Math.min(top, cm + 10) }; }), 110);
     return () => clearInterval(step);
-  }, [playing, view, slug, end, top, low]);
+  }, [playing, view, slug, end, every, rolling, top, low]);
   const climb = () => { if (!playing && slug && (level > top - 60 || !(slug in tried))) setTried((t) => ({ ...t, [slug]: low })); setPlaying(!playing); };
-  const watch = () => { if (!playing && (hour === null || at >= end)) setHour(0); setPlaying(!playing); };
+  const watch = () => { if (!playing && (hour === null || at >= end)) setHour(-3); setPlaying(!playing); };
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") back(); };
     document.addEventListener("keydown", key);
@@ -126,22 +144,22 @@ export function Dashboard({ first }: { first: State }) {
             {view === "now" && !place && <><h1>{filter.grade ? `${NAMES[filter.grade]} em ${some.length} ${some.length === 1 ? "lugar" : "lugares"}` : summary(list).split(", ")[0]}</h1><p>{filter.grade ? MEANS[filter.grade] : (where ?? "Rio Grande do Sul")}{filter.grade && where ? ` ${where}.` : ""}{!filter.grade && `, ${some.length} ${some.length === 1 ? "lugar" : "lugares"}`}</p></>}
             {view === "now" && place && <button type="button" className="play" onClick={() => choose(null)}><Icon name="back" />{where ? `Voltar: ${where}` : "Ver o estado todo"}</button>}
             {view === "rise" && place && <Climb place={place} cm={level} playing={playing} note={instead} onPlay={climb} />}
-            {view === "past" && place && flood && <div className="climb"><header><p><strong>{place.name}</strong> {film && hour !== null ? (seen ? momentOf(seen.at) : "antes da primeira leitura") : `no pico de ${monthOf(flood)}`}</p><b>{shown === null ? "sem leitura" : metres(shown)}</b>{film && <button type="button" className="play" onClick={watch}><Icon name={playing ? "pause" : "play"} />{playing ? "Pausar" : "Assistir"}</button>}</header>{instead && <p className="note">{instead}</p>}</div>}
+            {view === "past" && place && flood && <div className="climb"><header><p><strong>{place.name}</strong> {film && hour !== null ? (seen ? momentOf(seen.at) : "antes da primeira leitura") : `no pico de ${monthOf(flood)}`}</p><b>{shown === null ? "sem leitura" : metres(shown)}</b>{film && <button type="button" className="play" onClick={watch}><Icon name={playing ? "pause" : "play"} />{playing ? "Pausar" : at >= end && hour !== null ? "Ver de novo" : "Assistir"}</button>}</header>{film && hour !== null && <p className="event">{latest ? latest.text : pace === null ? "sem leitura nesta hora" : speedOf(pace)}</p>}{instead && <p className="note">{instead}</p>}</div>}
           </div>
           </div>
           <aside className="side">
-            {view === "now" && (place ? <Now place={place} gauges={gauges} now={now} towns={towns} /> : <Overview places={some} gauges={heard} now={now} onChoose={choose} onLit={setLit} />)}
-            {view === "rise" && place && <Rise place={place} cm={level} towns={towns} onMove={move} onNow={() => move(Math.round((last ?? place.flood) / 10) * 10)} />}
-            {view === "past" && place && flood && <PastSide film={film} flood={flood} place={place} towns={towns} at={hour === null ? null : at} />}
+            {view === "now" && (place ? <Now place={place} gauges={gauges} now={now} towns={towns} onClose={close} /> : <Overview places={some} gauges={heard} now={now} onChoose={choose} onLit={setLit} />)}
+            {view === "rise" && place && <Rise place={place} cm={level} towns={towns} onMove={move} onNow={() => move(Math.round((last ?? place.flood) / 10) * 10)} onClose={close} />}
+            {view === "past" && place && flood && <PastSide film={film} flood={flood} place={place} towns={towns} at={hour === null ? null : at} onHour={(h) => { setPlaying(false); setHour(h); }} onFlood={watchFlood} onClose={close} />}
           </aside>
           <section className="strip">
             {view === "now" && place && <><h3>Últimos 3 dias e próximas {hoursOf(place)} horas em {place.name}</h3><Flow hours={place.hours} forecast={place.forecast} flood={place.flood} alert={place.alert} now={now} name={place.name} /></>}
-            {view === "now" && !place && <><h3>Mais perto de inundar<small>últimos 3 dias e a previsão</small></h3>{nearest.length === 0 && <p className="empty">Nenhuma régua deste filtro com leitura recente.</p>}<div className="smalls" style={{ "--n": Math.max(1, nearest.length) } as React.CSSProperties}>{nearest.map((p) => <button key={p.slug} type="button" onClick={() => choose(p.slug)} onPointerEnter={() => setLit(p.slug)} onPointerLeave={() => setLit(null)}><span>{p.name}</span><b>{metres(p.hours.at(-1)![1])}</b><em className={p.hours.at(-1)![1] >= p.flood ? "over" : ""}>{p.hours.at(-1)![1] >= p.flood ? `${metres(p.hours.at(-1)![1] - p.flood)} acima` : `faltam ${metres(p.flood - p.hours.at(-1)![1])}`}</em><Small hours={p.hours} forecast={p.forecast} flood={p.flood} usual={p.usual} now={now} /></button>)}</div></>}
+            {view === "now" && !place && <><h3>Mais perto de inundar<small>últimos 3 dias e a previsão</small></h3>{nearest.length === 0 && <p className="empty">Nenhuma régua deste filtro com leitura recente.</p>}<div className="smalls" style={{ "--n": Math.max(1, nearest.length) } as React.CSSProperties}>{nearest.map((p) => { const cm = p.hours.at(-1)![1], most = mostOf(p); return <button key={p.slug} type="button" onClick={() => choose(p.slug)} onPointerEnter={() => setLit(p.slug)} onPointerLeave={() => setLit(null)}><span>{p.name}</span><b>{metres(cm)}</b><em className={cm >= p.flood ? "over" : ""}>{cm >= p.flood ? `${metres(cm - p.flood)} acima` : `faltam ${metres(p.flood - cm)}`}</em>{most !== null && <em className={most >= p.flood ? "over" : ""}>até {metres(most)}</em>}<Small hours={p.hours} forecast={p.forecast} flood={p.flood} usual={p.usual} now={now} days /></button>; })}</div></>}
             {view === "rise" && place && <><h3>{thingsOf(place) === "casas" ? "Casas" : "Construções"} alcançadas conforme o rio sobe</h3><Homes place={place} cm={level} onMove={move} /></>}
             {view === "past" && place && flood && (
               <div className="record-and-film">
-                <div><h3>{floods.length} enchentes no registro<small>acima do nível de inundação</small></h3><Ages place={place} chosen={flood} hasFilm={(f) => filmOf(films, places, place, f) !== null} onChoose={(f) => { setPicked((old) => ({ ...old, [place.slug]: f.start })); setHour(null); setPlaying(false); }} /></div>
-                <div>{film ? <><h3 className="lines"><i className="came" />medido na régua<i className="told" />provável, dito 12 horas mais cedo<i className="fan" />até onde podia chegar</h3><PastChart film={film} place={place} at={hour === null ? null : at} title={monthOf(flood)} onAt={(i) => { setPlaying(false); setHour(i); }} /></> : <p className="empty">Desta enchente há só o pico: {metres(flood.peak)}. {films.some((f) => f.slug === place.slug) ? "A previsão hora a hora existe a partir de 2022." : "A previsão hora a hora das enchentes antigas existe, por enquanto, só nos vales do Taquari e do Caí."}</p>}</div>
+                <div><h3>{floods.length} enchentes no registro<small>acima do nível de inundação</small></h3><Ages place={place} chosen={flood} onChoose={watchFlood} /></div>
+                <div>{film ? <><h3 className="lines"><i className="came" />medido na régua{film.middle && <><i className="told" />provável, dito 12 horas mais cedo<i className="fan" />até onde podia chegar</>}</h3><PastChart film={film} place={place} moments={moments} at={hour === null ? null : at} title={monthOf(flood)} onAt={(i) => { setPlaying(false); setHour(i); }} /></> : null}</div>
               </div>
             )}
           </section>

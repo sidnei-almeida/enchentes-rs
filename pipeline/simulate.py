@@ -3,8 +3,8 @@
 <level>.json is the water at a level where the Survey drew none: the land the satellites saw under water in May 2024, filled from the lowest
 ground up by the terrain. It is an estimate and carries the property `g`, so that the screen can say so. built.json has the buildings (seen
 from the air, no address in them) and services.json the schools, hospitals and stations, each with the first level that touches it.
-web/src/lib/drawn.json tells the screen which levels exist, and web/public/map/films.json has the great floods hour by hour.
-Run: python -m pipeline.simulate [films | keep | a town ...]; `keep` leaves the water as it is drawn and redoes the rest.
+web/src/lib/drawn.json tells the screen which levels exist.
+Run: python -m pipeline.simulate [keep | a town ...]; `keep` leaves the water as it is drawn and redoes the rest.
 """
 import json
 import sys
@@ -13,7 +13,6 @@ from multiprocessing import get_context
 from pathlib import Path
 
 import numpy as np
-import polars as pl
 import shapely
 from rasterio import features
 from scipy.ndimage import gaussian_filter, label, minimum_filter, zoom
@@ -137,22 +136,7 @@ def town(name: str, again: bool = True) -> tuple[str, dict]:
     return slug, {"from": slug, "levels": levels, "guess": guess}
 
 
-def films() -> None:
-    """Every flood of the exam, hour by hour, with what had been said twelve hours before."""
-    table = pl.read_csv("reports/metrics/films.csv", try_parse_dates=True).sort("town", "flood", "at")
-    rows = []
-    for (name, start), one in table.group_by(["town", "flood"], maintain_order=True):
-        last = max(i for i, r in enumerate(one.iter_rows(named=True)) if r["came_cm"] is not None or r["high_12h_before_cm"] is not None)
-        one = one.head(last + 1)
-        came, middle, high = ([None if v is None else round(v) for v in one[column].fill_nan(None)] for column in ("came_cm", "middle_12h_before_cm", "high_12h_before_cm"))
-        rows.append({"slug": SLUG[name], "flood": str(start), "from": f"{one['at'][0].isoformat()}-03:00", "came": came, "middle": middle, "high": high})
-    (OUT / "films.json").write_text(json.dumps(rows, separators=(",", ":")))
-    print(f"{len(rows)} films, {(OUT / 'films.json').stat().st_size // 1000} kB")
-
-
 def main(only: list[str]) -> None:
-    if not only or "films" in only:
-        films()
     names = [n for n in (*TOWNS, RURAL[0]) if n not in BESIDE and (SLUG[n] in only or not set(only) - {"keep"})]
     if not names:
         return

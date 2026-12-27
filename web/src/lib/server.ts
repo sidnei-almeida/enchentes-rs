@@ -1,7 +1,7 @@
 import "server-only";
 import { neon } from "@neondatabase/serverless";
 import { reliefOf, speedFrom } from "./risk";
-import type { Forecast, Gauge, Hour, Place, State, Street, Warning } from "./types";
+import type { Film, Forecast, Gauge, Hour, Place, State, Street, Warning } from "./types";
 
 const HOUR = 3_600_000, DAYS = 6;
 /** The database keeps the hours of Rio Grande do Sul, which has no summer time. */
@@ -46,11 +46,18 @@ export async function load(): Promise<State> {
         floods: r.floods ?? 0, hours: r.hours, fastest: r.hours_fastest,
       })),
       streets: streets.filter((r) => r.slug === p.slug).map((r): Street => ({ name: r.street, bridge: r.bridge, main: ["trunk", "primary", "secondary", "motorway"].includes(r.kind), level: r.level })),
-      floods: floods.filter((r) => r.slug === p.slug).map((r) => ({ start: time(r.start), top: time(r.start) + (r.hours_to_peak ?? 24) * HOUR, peak: r.peak_cm, speed: r.cm_per_hour, observation: r.observation_h, attention: r.attention_h, alarm: r.alarm_h })),
+      floods: floods.filter((r) => r.slug === p.slug).map((r) => ({ start: time(r.start), top: time(r.start) + (r.hours_to_peak ?? 24) * HOUR, timed: r.hours_to_peak !== null, peak: r.peak_cm, speed: r.cm_per_hour, observation: r.observation_h, attention: r.attention_h, alarm: r.alarm_h })),
       scores: Object.fromEntries(scores.filter((r) => r.slug === p.slug).map((r) => [r.warning, {
         years: r.years, floods: r.floods, warned: r.warned, median: r.median_hours, falseWarnings: r.false_warnings, falsePerYear: r.false_per_year,
       }])),
     })),
     gauges: gauges.map((g): Gauge => { const mine = hours.get(g.code) ?? []; return { code: g.code, name: g.name, river: g.river, town: g.town, lon: g.lon, lat: g.lat, last: mine.at(-1) ?? null, speed: speedFrom(mine), marks: g.marks, since: g.since }; }),
   };
+}
+
+/** Every flood of a gauge, hour by hour (pipeline/films.py). */
+export async function loadFilms(gauge: string): Promise<Film[]> {
+  const sql = neon(process.env.NEON_URL!);
+  const rows = (await sql`select to_char(start, 'YYYY-MM-DD"T"HH24:MI:SS') as start, to_char(begins, 'YYYY-MM-DD"T"HH24:MI:SS') as begins, ended, came, middle, high from films where gauge = ${gauge} order by films.start`) as unknown as (Omit<Film, "start" | "begins"> & { start: string; begins: string })[];
+  return rows.map((r) => ({ ...r, start: time(r.start), begins: time(r.begins) }));
 }

@@ -11,6 +11,8 @@ export const count = (n: number) => whole.format(n);
 export const decimal = (n: number) => one.format(n);
 export const hourOf = (at: number) => clock.format(at);
 export const dayOf = (at: number) => day.format(at);
+const name = new Intl.DateTimeFormat("pt-BR", { timeZone: TZ, weekday: "short" });
+export const dayName = (at: number) => name.format(at).replace(".", "");
 export const weekday = (at: number) => week.format(at).replace(".", "");
 export const dateOf = (at: number) => long.format(at);
 /** "30 de abril, 19:00" */

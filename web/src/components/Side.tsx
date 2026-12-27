@@ -5,6 +5,7 @@ import { drawnOf, gradeOf, hoursOf, isFresh, isSpeaking, isRelief, isStudied, me
 import type { Flood, Gauge, Place, Warning } from "@/lib/types";
 import { Icon } from "./Icon";
 import { Badge } from "./Mark";
+import { Pace } from "./Pace";
 import { Ruler } from "./Ruler";
 import { Card, Fact, Scroll } from "./ui";
 import { Who, type Towns } from "./Who";
@@ -24,31 +25,56 @@ function Reach({ place, levels }: { place: Place; levels: { title: string; cm: n
 }
 
 const WARN: Exclude<Warning, "none">[] = ["alarm", "attention", "observation"];
+/** How each warning did here: a point for each flood, and the three numbers that say how much it can be trusted. */
 function Record({ place, only }: { place: Place; only?: Warning }) {
+  const own = WARN.filter((w) => place.scores[w]);
+  if (!own.length) return <p className="hint">Os avisos daqui ainda não foram testados em enchentes passadas.</p>;
   return (
-    <table className="record">
-      <thead><tr><th scope="col">Aviso</th><th scope="col">Avisadas</th><th scope="col">Antecedência</th><th scope="col">Falsos por ano</th></tr></thead>
-      <tbody>{WARN.map((w) => { const s = place.scores[w]; return s && <tr key={w} className={only === w ? "on" : ""}><th scope="row"><i className={w} />{NAMES[w]}</th><td>{s.warned} de {s.floods}</td><td>{count(s.median)} h</td><td>{decimal(s.falsePerYear)}</td></tr>; })}</tbody>
-    </table>
+    <>
+      <div className="trust">{own.map((w) => { const s = place.scores[w]!; return (
+        <section key={w} className={`${w} ${only === w ? "on" : ""}`}>
+          <h4>{NAMES[w]}<span className="points" aria-hidden>{Array.from({ length: s.floods }, (_, i) => <u key={i} className={i < s.warned ? "hit" : ""} />)}</span></h4>
+          <dl><div><dt>avisadas</dt><dd>{s.warned} de {s.floods}</dd></div><div><dt>antes</dt><dd>{count(s.median)} h</dd></div><div><dt>falsos por ano</dt><dd>{decimal(s.falsePerYear)}</dd></div></dl>
+        </section>
+      ); })}</div>
+      <p className="hint">Cada ponto é uma enchente. Cheio, foi avisada com 3 horas ou mais.</p>
+    </>
+  );
+}
+
+/** The gauges that the forecast reads, and when they are few, others near by that a person may want to look at too. */
+function Feeds({ place, gauges, now }: { place: Place; gauges: Gauge[]; now: number }) {
+  const feeds = place.feeds.flatMap((code) => gauges.find((g) => g.code === code) ?? []).slice(0, 8), far = (g: Gauge) => Math.hypot((g.lon - place.lon) * 0.87, g.lat - place.lat);
+  const near = feeds.length > 4 ? [] : gauges.filter((g) => g.code !== place.gauge && g.name !== place.name && !feeds.includes(g) && isSpeaking(g, now)).sort((a, b) => far(a) - far(b)).slice(0, 6 - feeds.length);
+  const row = (g: Gauge) => <div key={g.code}><span>{g.name}</span><em>{g.last && isSpeaking(g, now) ? metres(g.last[1]) : "sem leitura"}</em><em>{g.speed === null || !isSpeaking(g, now) ? "—" : rate(g.speed)}</em></div>;
+  return (
+    <div className="feeds" style={{ "--rows": feeds.length + near.length + 1 + (near.length ? 1 : 0) } as React.CSSProperties}>
+      <p><span>{feeds.length ? "" : "Nenhuma: a previsão usa a própria régua e a chuva"}</span><em>nível</em><em>últimas 3 h</em></p>
+      {feeds.map(row)}{near.length > 0 && <p><span>Por perto, só para olhar</span></p>}{near.map(row)}
+    </div>
   );
 }
 
 const MONTH = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "America/Sao_Paulo" });
-/** The floods on record that a card has room for. */
-const Floods = ({ floods }: { floods: Flood[] }) => <table className="record"><tbody>{floods.map((f) => <tr key={f.start}><th scope="row">{MONTH.format(f.top)}</th><td>{metres(f.peak)}</td></tr>)}</tbody></table>;
+/** The floods on record that a card has room for, each one as high as it went over the flood level. */
+const Floods = ({ floods, place }: { floods: Flood[]; place: Place }) => {
+  const most = Math.max(...place.floods.map((f) => f.peak - place.flood), 1);
+  return <div className="greats" style={{ "--rows": floods.length } as React.CSSProperties}>{floods.map((f) => <div key={f.start}><span>{MONTH.format(f.top)}</span><div className="thread"><i style={{ width: `${Math.max(1, ((f.peak - place.flood) / most) * 100)}%` }} /></div><em>{metres(f.peak)}</em></div>)}</div>;
+};
 
-export function Now({ place, gauges, now, towns }: { place: Place; gauges: Gauge[]; now: number; towns: Towns }) {
-  const feeds = place.feeds.flatMap((code) => gauges.find((g) => g.code === code) ?? []), next = place.forecast?.ahead ?? [], grade = gradeOf(place, now), last = place.hours.at(-1), f = place.forecast, most = mostOf(place), fresh = isFresh(place, now), before = last && place.hours.findLast(([at]) => at <= last[0] - 3 * HOUR);
+export function Now({ place, gauges, now, towns, onClose }: { place: Place; gauges: Gauge[]; now: number; towns: Towns; onClose: () => void }) {
+  const next = place.forecast?.ahead ?? [], grade = gradeOf(place, now), last = place.hours.at(-1), f = place.forecast, most = mostOf(place), fresh = isFresh(place, now), before = last && place.hours.findLast(([at]) => at <= last[0] - 3 * HOUR);
   const speed = last && before ? (last[1] - before[1]) / ((last[0] - before[0]) / HOUR) : null, over = last && fresh ? last[1] >= place.flood : false, great = [...place.floods].sort((a, b) => b.peak - a.peak);
   return (
     <>
-      <Who place={place} towns={towns} line={grade === "blind" ? silence(place, now) : meansOf(place, grade)}><Badge grade={grade} /></Who>
+      <Who place={place} towns={towns} onClose={onClose} line={grade === "blind" ? silence(place, now) : meansOf(place, grade)}><Badge grade={grade} /></Who>
       <Scroll>
         <div className="cards town">
           <Ruler place={place} cm={last?.[1] ?? null} name={fresh ? "Agora" : "Última leitura"} mute={!fresh} ahead={f ? [Math.min(...next.map((a) => a.cm)), most!] : null} />
           <Card title="Rio agora">
-            <dl>
-              <Fact label={last ? `Leitura ${ago(now - last[0])}` : "A régua não está enviando leitura"} big note={speed !== null && fresh ? speedOf(speed) : undefined}>{last ? metres(last[1]) : "sem leitura"}</Fact>
+            <dl><Fact label={last ? `Leitura ${ago(now - last[0])}` : "A régua não está enviando leitura"} big note={speed !== null && fresh ? speedOf(speed) : undefined}>{last ? metres(last[1]) : "sem leitura"}</Fact></dl>
+            <Pace hours={place.hours} />
+            <dl className="foot">
               <div className="pair">
                 {last && fresh && <Fact label={over ? "Acima da inundação" : "Falta para inundar"}>{metres(Math.abs(place.flood - last[1]))}</Fact>}
                 <Fact label="Inunda em">{metres(place.flood)}</Fact>
@@ -63,12 +89,12 @@ export function Now({ place, gauges, now, towns }: { place: Place; gauges: Gauge
               {hoursOf(place) > 12 && <p className="hint">Em cheia, o rio passou do “pode chegar a” em cerca de 2 de cada 10 vezes.</p>}</> : <p className="hint">Não há previsão para este lugar agora.</p>}
           </Card>
           <Card title="Ao alcance da água">
-            {isStudied(place) ? <><Reach place={place} levels={[{ title: "Agora", cm: last && fresh ? last[1] : null }, { title: most === null ? "Na previsão" : `Se chegar a ${metres(most, false)}`, cm: most }]} /><p className="hint">{isRelief(place) ? "Construções contadas do alto, com galpões, na água estimada pelo relevo." : "Mostro o número mais alto: o provável é menor."}</p></> : <p className="hint">Ainda não há estudo de onde a água chega aqui.</p>}
+            {isStudied(place) ? <><Reach place={place} levels={[{ title: "Agora", cm: last && fresh ? last[1] : null }, { title: most === null ? "Na previsão" : `Se chegar a ${metres(most, false).replace(" ", "\u00a0")}`, cm: most }, ...(great.length ? [{ title: `Na maior, ${metres(great[0].peak, false).replace(" ", "\u00a0")}`, cm: great[0].peak }] : [])]} /><p className="hint">{isRelief(place) ? "Construções contadas do alto, com galpões, na água estimada pelo relevo." : "Mostro o número mais alto: o provável é menor."}</p></> : <p className="hint">Ainda não há estudo de onde a água chega aqui.</p>}
           </Card>
-          <Card title="Maiores enchentes aqui" note={place.floods.length ? `${place.floods.length} desde ${new Date(place.floods[0].start).getFullYear()}` : undefined}>{great.length ? <Floods floods={great.slice(0, 4)} /> : <p className="hint">Nenhuma enchente no registro desta régua.</p>}</Card>
+          <Card title="Maiores enchentes aqui" note={place.floods.length ? `${place.floods.length} desde ${new Date(place.floods[0].start).getFullYear()}` : undefined}>{great.length ? <Floods floods={great.slice(0, 6)} place={place} /> : <p className="hint">Nenhuma enchente no registro desta régua.</p>}</Card>
           <Card title="Quanto cada aviso acerta aqui"><Record place={place} only={f?.warning} /></Card>
           <Card title="Réguas que ajudam a prever">
-            {feeds.length ? <table className="record tight"><thead><tr><th scope="col">Régua</th><th scope="col">Nível</th><th scope="col">Últimas 3 h</th></tr></thead><tbody>{feeds.slice(0, 7).map((g) => <tr key={g.code}><th scope="row">{g.name}</th><td>{g.last && isSpeaking(g, now) ? metres(g.last[1]) : "—"}</td><td>{g.speed === null || !isSpeaking(g, now) ? "—" : rate(g.speed)}</td></tr>)}</tbody></table> : <p className="hint">A previsão daqui usa só a própria régua e a chuva.</p>}
+            <Feeds place={place} gauges={gauges} now={now} />
           </Card>
         </div>
       </Scroll>
@@ -87,24 +113,49 @@ function source(place: Place): string {
   return `Aqui não existe estudo oficial de onde a água chega. O mapa é uma estimativa pela altura do terreno${checked ? `, ${checked}` : ". Ainda não há imagem de satélite de uma cheia daqui que sirva para conferir"}. Serve para ter ideia do tamanho, não para dizer se uma casa alaga.`;
 }
 
-const STREETS = 27;
-export function Rise({ place, cm, towns, onMove, onNow }: { place: Place; cm: number; towns: Towns; onMove: (cm: number) => void; onNow: () => void }) {
-  const step = stepAt(place, cm), over = cm >= place.flood, official = place.steps.some((s) => s.source === "outline"), near = place.streets.filter((s) => s.level <= cm).sort((a, b) => b.level - a.level || Number(b.main) - Number(a.main)), came = place.floods.filter((f) => f.peak >= cm).sort((a, b) => b.peak - a.peak);
+/** How much of all that the highest water of the study reaches is already wet. */
+const Share = ({ part, whole, at }: { part: number; whole: number; at: number }) => whole > 0 && <div className="share"><div className="thread"><i style={{ width: `${Math.min(100, (part / whole) * 100)}%` }} /></div><p><span>{part / whole < 0.01 && part ? "menos de 1" : Math.round((part / whole) * 100)}% do que a água alcança com {metres(at, false)}</span><em>{count(whole)}</em></p></div>;
+
+/** Metre by metre, what gets wet: a click takes the river there. */
+function Levels({ place, cm, short, onMove }: { place: Place; cm: number; short: boolean; onMove: (cm: number) => void }) {
+  const first = place.steps[0].level, last = place.steps.at(-1)!.level, by = Math.max(50, Math.ceil((last - place.flood) / 8 / 50) * 50), levels = Array.from({ length: 9 }, (_, i) => place.flood + i * by).filter((l) => l <= last && l >= first - by), most = Math.max(1, place.steps.at(-1)!.homeHigh);
+  const on = levels.reduce((a, l) => (Math.abs(l - cm) < Math.abs(a - cm) ? l : a), levels[0]), said = (n: number | undefined) => (n ? `até ${count(n)}` : "—");
+  return (
+    <div className={`levels ${short ? "short" : ""}`} style={{ "--rows": levels.length + 1 } as React.CSSProperties}>
+      <p><span>nível</span><em />{<em>{Things(place).toLowerCase()}</em>}{!short && <><em>escolas</em><em>saúde</em><em>já chegaram aqui</em></>}</p>
+      {levels.map((l) => { const s = stepAt(place, l), floods = place.floods.filter((f) => f.peak >= l).length; return (
+        <button key={l} type="button" className={Math.abs(on - cm) <= by / 2 && l === on ? "on" : ""} onClick={() => onMove(l)}>
+          <span>{metres(l, false)}</span><div className="thread">{s?.homeHigh ? <i style={{ width: `${(s.homeHigh / most) * 100}%` }} /> : null}</div><em className={s?.homeHigh ? "" : "no"}>{said(s?.homeHigh)}</em>
+          {!short && <><em className={s?.schoolHigh ? "" : "no"}>{said(s?.schoolHigh)}</em><em className={s?.healthHigh ? "" : "no"}>{said(s?.healthHigh)}</em><em className={floods ? "" : "no"}>{floods ? `${floods} ${floods === 1 ? "enchente" : "enchentes"}` : "nenhuma"}</em></>}
+        </button>
+      ); })}
+    </div>
+  );
+}
+
+const STREETS = 22;
+export function Rise({ place, cm, towns, onMove, onNow, onClose }: { place: Place; cm: number; towns: Towns; onMove: (cm: number) => void; onNow: () => void; onClose: () => void }) {
+  const step = stepAt(place, cm), over = cm >= place.flood, official = place.steps.some((s) => s.source === "outline"), near = place.streets.filter((s) => s.level <= cm).sort((a, b) => b.level - a.level || Number(b.main) - Number(a.main)), came = place.floods.filter((f) => f.peak >= cm).sort((a, b) => b.peak - a.peak), last = place.hours.at(-1), great = place.floods.length ? Math.max(...place.floods.map((f) => f.peak)) : null, seen = seenOf(place);
   return (
     <>
-      <Who place={place} towns={towns} line="Arraste a régua ou o gráfico para subir o rio."><button type="button" className="quiet" onClick={onNow}>Nível de agora</button></Who>
+      <Who place={place} towns={towns} onClose={onClose} line="Arraste a régua ou o gráfico para subir o rio."><button type="button" className="quiet" onClick={onNow}>Nível de agora</button></Who>
       <Scroll>
-        <div className="cards town">
+        <div className="cards town rise">
           <Ruler place={place} cm={cm} name="Neste nível" onMove={onMove} />
           <Card title="Com o rio em"><dl><Fact label={cm === place.flood ? "É o nível de inundação" : over ? `${metres(cm - place.flood)} acima da inundação` : `${metres(place.flood - cm)} abaixo da inundação`} big>{metres(cm)}</Fact>
-            {!isRelief(place) && <Fact label="Tempo desde o nível de inundação" note={!over ? undefined : !step || step.hours === null ? "Nenhuma enchente medida do começo ao fim chegou aqui." : step.fastest! < step.hours ? `Na mais rápida, ${span(step.fastest!)}` : undefined}>{!over ? "—" : !step || step.hours === null ? "sem medida" : span(step.hours)}</Fact>}</dl></Card>
+            <div className="pair">
+              {last && <Fact label={cm >= last[1] ? "Acima de agora" : "Abaixo de agora"}>{metres(Math.abs(cm - last[1]))}</Fact>}
+              {great !== null && <Fact label={cm <= great ? "Falta para a maior enchente" : "Acima da maior enchente"}>{metres(Math.abs(great - cm))}</Fact>}
+              {!isRelief(place) && over && step && step.hours !== null && <Fact label="Desde o nível de inundação">{span(step.hours)}{step.fastest! < step.hours && <small>na mais rápida, {span(step.fastest!)}</small>}</Fact>}
+            </div></dl></Card>
           <Card title={`${Things(place)} alcançadas`}><dl><Fact label={isRelief(place) ? "Contadas do alto, com galpões" : step?.homeHigh ? `Mais provável: ${count(step.home)}` : `As primeiras, perto de ${metres(place.flood)}`} big>{step?.homeHigh ? `até ${count(step.homeHigh)}` : "nenhuma"}</Fact>
+            <Share part={step?.homeHigh ?? 0} whole={place.steps.at(-1)?.homeHigh ?? 0} at={place.steps.at(-1)?.level ?? cm} />
             <div className="pair"><Fact label="Escolas">{step?.schoolHigh ? `até ${count(step.schoolHigh)}` : "nenhuma"}</Fact><Fact label="Unidades de saúde">{step?.healthHigh ? `até ${count(step.healthHigh)}` : "nenhuma"}</Fact></div></dl></Card>
-          <Card title="Enchentes que chegaram aqui" note={`${came.length} de ${place.floods.length}`}>{came.length ? <Floods floods={came.slice(0, 5)} /> : <p className="hint">Nenhuma do registro chegou a este nível.</p>}</Card>
-          <Card title="De onde vem esta água"><p className="hint">{official ? studied(place) : source(place)}</p></Card>
-          {official
-            ? <Card title="Ruas alcançadas" note={near.length > STREETS ? `${near.length}, das últimas às primeiras` : String(near.length)} wide className="streets">{near.length ? <ul>{near.slice(0, near.length > STREETS ? STREETS - 1 : STREETS).map((s) => <li key={`${s.name}${s.bridge}`}><span>{s.bridge ? `Acesso da ponte, ${s.name}` : s.name}</span><em>{metres(s.level, false)}</em></li>)}{near.length > STREETS && <li className="more">e mais {near.length - STREETS + 1}, já com água antes</li>}</ul> : <p className="hint">Nenhuma rua com nome é alcançada neste nível.</p>}</Card>
-            : <Card title="Conforme o rio sobe" wide><Reach place={place} levels={[0, 100, 200, 300, 400].map((up) => place.flood + up).filter((l) => l <= place.steps.at(-1)!.level).map((l) => ({ title: metres(l, false), cm: l }))} /></Card>}
+          <Card title="Enchentes que chegaram aqui" note={`${came.length} de ${place.floods.length}`}>{came.length ? <Floods floods={came.slice(0, 7)} place={place} /> : <p className="hint">Nenhuma do registro chegou a este nível.</p>}</Card>
+          <Card title="De onde vem esta água"><p className="hint">{official ? studied(place) : source(place)}</p>
+            <dl className="foot"><div className="pair"><Fact label="Estudo oficial">{official ? "existe" : "não existe"}</Fact>{!official && (isRelief(place) ? <Fact label="Cheias vistas por radar">{seen.radar || "nenhuma"}</Fact> : null)}<Fact label="Satélites de maio de 2024">{official || !isRelief(place) || seen.may ? "conferida" : "sem imagem"}</Fact></div></dl></Card>
+          <Card title="Conforme o rio sobe" note="clique num nível" wide={!official}><Levels place={place} cm={cm} short={official} onMove={onMove} /></Card>
+          {official && <Card title="Ruas alcançadas" note={near.length > STREETS ? `${near.length}, das últimas às primeiras` : String(near.length)} className="streets">{near.length ? <ul>{near.slice(0, near.length > STREETS ? STREETS - 1 : STREETS).map((s) => <li key={`${s.name}${s.bridge}`}><span>{s.bridge ? `Acesso da ponte, ${s.name}` : s.name}</span><em>{metres(s.level, false)}</em></li>)}{near.length > STREETS && <li className="more">e mais {near.length - STREETS + 1}, já com água antes</li>}</ul> : <p className="hint">Nenhuma rua com nome é alcançada neste nível.</p>}</Card>}
         </div>
       </Scroll>
     </>

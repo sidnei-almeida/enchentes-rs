@@ -11,7 +11,7 @@ import { Sign } from "./Mark";
 export type Towns = { all: Place[]; near: Place[]; grades: Record<string, Grade>; now: number; onChoose: (slug: string) => void; onLit: (slug: string | null) => void };
 
 /** Who is on screen, over the cards, and the way to another town: the name opens all of them, the arrows go down the river. */
-export function Who({ place, line, towns, children }: { place: Place; line: React.ReactNode; towns: Towns; children?: React.ReactNode }) {
+export function Who({ place, line, towns, onClose, children }: { place: Place; line: React.ReactNode; towns: Towns; /** Leaves the town: the map goes back to the whole state. */ onClose: () => void; children?: React.ReactNode }) {
   const [open, setOpen] = useState(false), box = useRef<HTMLElement>(null), { all, near, grades, now, onChoose, onLit } = towns;
   useEffect(() => {
     if (!open) return;
@@ -24,12 +24,10 @@ export function Who({ place, line, towns, children }: { place: Place; line: Reac
   const take = (p: Place) => { setOpen(false); onLit(null); if (p.slug !== place.slug) onChoose(p.slug); };
   return (
     <header className="who" ref={box}>
-      <div>
-        <h2><button type="button" className="other" aria-expanded={open} aria-haspopup="true" onClick={() => setOpen(!open)}>{place.name}<Icon name="falling" /></button><small>{place.river}</small></h2>
-        <p>{line}</p>
-      </div>
-      {children}
-      <div className="turn"><button type="button" aria-label={`Cidade anterior: ${next(-1).name}`} onClick={() => take(next(-1))}><Icon name="back" /></button><button type="button" aria-label={`Próxima cidade: ${next(1).name}`} onClick={() => take(next(1))}><Icon name="open" /></button></div>
+      <h2><button type="button" className="other" aria-expanded={open} aria-haspopup="true" onClick={() => setOpen(!open)}>{place.name}<Icon name="falling" /></button><small>{place.river}</small></h2>
+      <div className="acts">{children}
+      <div className="turn"><button type="button" aria-label={`Cidade anterior: ${next(-1).name}`} onClick={() => take(next(-1))}><Icon name="back" /></button><button type="button" aria-label={`Próxima cidade: ${next(1).name}`} onClick={() => take(next(1))}><Icon name="open" /></button><button type="button" className="shut" aria-label="Fechar e ver o estado todo" onClick={onClose}><Icon name="close" /></button></div></div>
+      <p>{line}</p>
       {open && (
         <div className="all-towns">
           {Object.entries(BASINS).map(([basin, title]) => { const some = all.filter((p) => p.basin === basin); return some.length > 0 && (

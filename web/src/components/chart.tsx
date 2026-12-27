@@ -13,6 +13,18 @@ export function curve(dots: Dot[]): string {
 /** The line closed down to the bottom of the chart; silences are bridged only in the shade under it. */
 export const under = (dots: Dot[], bottom: number) => (dots.length ? `${curve(dots.map(({ x, y }) => ({ x, y })))}L${dots.at(-1)!.x.toFixed(1)} ${bottom}L${dots[0].x.toFixed(1)} ${bottom}Z` : "");
 
+/** The river in a small frame: its line over a light that fades with depth, red over the flood level. */
+export function Trace({ dots, bottom, width, flood, unit }: { dots: Dot[]; bottom: number; width: number; flood: number; unit: number }) {
+  const id = useId(), top = Math.min(...dots.map((d) => d.y), bottom), body = under(dots, bottom), line = curve(dots), fade = (name: string, color: string, from: number) => <linearGradient id={`${id}${name}`} x1={0} x2={0} y1={top} y2={bottom} gradientUnits="userSpaceOnUse"><stop offset={0} stopColor={color} stopOpacity={from} /><stop offset={1} stopColor={color} stopOpacity={0} /></linearGradient>;
+  return (
+    <g>
+      <defs>{fade("w", "#cfe0e8", 0.2)}{fade("r", "#ff3244", 0.42)}<clipPath id={`${id}o`}><rect x={-9} y={-99} width={width + 18} height={Math.max(0, flood + 99)} /></clipPath><clipPath id={`${id}u`}><rect x={-9} y={flood} width={width + 18} height={Math.max(0, bottom - flood + 9)} /></clipPath></defs>
+      <path d={body} fill={`url(#${id}w)`} clipPath={`url(#${id}u)`} />{flood > top && <path d={body} fill={`url(#${id}r)`} clipPath={`url(#${id}o)`} />}
+      <path className="came" d={line} strokeWidth={1.6 * unit} clipPath={`url(#${id}u)`} /><path className="came over" d={line} strokeWidth={1.6 * unit} clipPath={`url(#${id}o)`} />
+    </g>
+  );
+}
+
 /** The river in every chart of the panel: its surface, and under it the same line again and again, fading with depth as in the emblem. Red is over the flood level. */
 export function River({ dots, bottom, width, flood, unit, thick = 1.7 }: { dots: Dot[]; bottom: number; width: number; /** Where the flood level is, in pixels. */ flood: number; unit: number; thick?: number }) {
   const id = useId(), top = Math.min(...dots.map((d) => d.y), bottom), line = curve(dots), body = under(dots, bottom), step = 5.5 * unit, lines = Array.from({ length: Math.max(0, Math.min(40, Math.ceil((bottom - top) / step))) }, (_, n) => <use key={n} href={`#${id}s`} y={(n + 1) * step} />);

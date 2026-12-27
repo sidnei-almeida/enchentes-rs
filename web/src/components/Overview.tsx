@@ -1,7 +1,7 @@
 "use client";
 
 import { count, decimal, metres, signed } from "@/lib/format";
-import { gradeOf, isFresh, isSpeaking, mostOf, rareOf, share, stepAt, type Grade } from "@/lib/risk";
+import { gradeOf, isFresh, isSpeaking, mostOf, rareOf, share, stepAt } from "@/lib/risk";
 import type { Gauge, Place } from "@/lib/types";
 import { Card, Scroll } from "./ui";
 
@@ -17,17 +17,17 @@ function Ahead({ places, now, onChoose, onLit }: Rows) {
     const last = p.hours.at(-1), base = p.forecast ? (p.forecast.hour - now) / HOUR : 0, all = [{ h: 0, cm: last?.[1] ?? 0, high: last?.[1] ?? 0 }, ...(p.forecast?.ahead ?? []).map((a) => ({ h: a.h + base, cm: a.cm, high: a.high }))].filter((a, i) => !i || a.h > 0);
     const over = (key: "cm" | "high") => { const i = all.findIndex((a) => a[key] >= p.flood); if (i < 0) return null; const before = all[i - 1], from = i === 0 ? 0 : before.h + ((p.flood - before[key]) / (all[i][key] - before[key])) * (all[i].h - before.h), j = all.findIndex((a, k) => k > i && a[key] < p.flood); return [from, j < 0 ? all.at(-1)!.h : all[j - 1].h + ((all[j - 1][key] - p.flood) / (all[j - 1][key] - all[j][key])) * (all[j].h - all[j - 1].h)] as const; };
     return { p, can: over("high"), will: over("cm"), end: all.at(-1)!.h };
-  }).filter((r) => r.can);
+  }).sort((a, b) => (a.can?.[0] ?? 99) - (b.can?.[0] ?? 99)), near = rows.filter((r) => r.can);
   return (
     <Card title="Quando pode passar da inundação">
-      {!rows.length && <p className="hint">Nenhum rio deste filtro passa do nível de inundação na previsão.</p>}
-      {rows.length > 0 && <div className="when">
+      {!rows.length && <p className="hint">Nenhuma régua deste filtro com leitura recente.</p>}
+      {rows.length > 0 && <div className="when" style={{ "--rows": rows.length + 1 } as React.CSSProperties}>
         <p><span /><em>agora<b>24 h</b><b>48 h</b></em></p>
-        {rows.slice(0, 7).map(({ p, can, will }) => (
-          <Town key={p.slug} place={p} onChoose={onChoose} onLit={onLit}><div><i className="can" style={{ left: at(can![0]), right: `calc(100% - ${at(can![1])})` }} />{will && <i className="will" style={{ left: at(will[0]), right: `calc(100% - ${at(will[1])})` }} />}</div><em>{can![0] < 0.5 ? "agora" : `em ${count(can![0])} h`}</em></Town>
+        {rows.map(({ p, can, will, end }) => (
+          <Town key={p.slug} place={p} onChoose={onChoose} onLit={onLit}><div><s style={{ width: at(end) }} />{can && <i className="can" style={{ left: at(can[0]), right: `calc(100% - ${at(can[1])})` }} />}{will && <i className="will" style={{ left: at(will[0]), right: `calc(100% - ${at(will[1])})` }} />}</div><em className={can ? "" : "no"}>{!can ? "não passa" : can[0] < 0.5 ? "agora" : `em ${count(can[0])} h`}</em></Town>
         ))}
       </div>}
-      {rows.length > 0 && <p className="lines"><i className="will" />provável<i className="can" />pode</p>}
+      {rows.length > 0 && <p className="lines">{near.length > 0 && <><i className="will" />provável<i className="can" />pode</>}<i className="till" />até onde a previsão olha</p>}
     </Card>
   );
 }
@@ -38,7 +38,7 @@ function Room({ places, now, onChoose, onLit }: Rows) {
   return (
     <Card title="Quanto falta para inundar">
       {!places.length && <p className="hint">Nenhuma régua com leitura recente. Não dá para dizer que está seguro.</p>}
-      <div className="room">
+      <div className="room" style={{ "--rows": places.length } as React.CSSProperties}>
         {places.map((p) => { const last = p.hours.at(-1)?.[1] ?? 0, most = mostOf(p) ?? last, left = p.flood - last; return (
           <Town key={p.slug} place={p} className={gradeOf(p, now)} onChoose={onChoose} onLit={onLit}>
             <div><i className="now" style={{ width: way(p, last) }} />{most > last && <i className="high" style={{ left: way(p, last), width: `calc(${way(p, most)} - ${way(p, last)})` }} />}<u style={{ left: way(p, last) }} /></div>
@@ -51,26 +51,33 @@ function Room({ places, now, onChoose, onLit }: Rows) {
   );
 }
 
-/** What the water reaches in the towns with a warning: now, and if the river gets as high as it may. */
+/** What the water reaches: now, if the river gets as high as it may, and what the greatest flood of each town had reached, which is the whole of its line. */
 function Reached({ places, now, onChoose, onLit }: Rows) {
-  const rows = places.flatMap((p) => { const last = isFresh(p, now) ? p.hours.at(-1)![1] : 0, top = Math.max(last, mostOf(p) ?? 0); return top < p.flood || !p.steps.length ? [] : [{ p, is: last >= p.flood ? (stepAt(p, last)?.homeHigh ?? 0) : 0, may: stepAt(p, top)?.homeHigh ?? 0 }]; }).sort((a, b) => b.may - a.may), most = Math.max(10, ...rows.map((r) => r.may));
+  const homes = (p: Place, cm: number) => (cm >= p.flood ? (stepAt(p, cm)?.homeHigh ?? 0) : 0);
+  const rows = places.filter((p) => p.steps.length && p.floods.length).map((p) => { const last = isFresh(p, now) ? p.hours.at(-1)![1] : 0, is = homes(p, last), may = homes(p, Math.max(last, mostOf(p) ?? 0)); return { p, is, may, great: homes(p, Math.max(...p.floods.map((f) => f.peak))) }; }).sort((a, b) => b.may - a.may || b.great - a.great).slice(0, 8);
   return (
-    <Card title="Casas e construções ao alcance">
-      {!rows.length && <p className="hint">A previsão não leva a água até nenhuma casa nas cidades deste filtro.</p>}
-      <div className="reached">{rows.slice(0, 7).map(({ p, is, may }) => <Town key={p.slug} place={p} onChoose={onChoose} onLit={onLit}><div><i className="can" style={{ width: `${(may / most) * 100}%` }} /><i className="will" style={{ width: `${(is / most) * 100}%` }} /></div><em>{count(is)}</em><em className="may">{count(may)}</em></Town>)}</div>
-      {rows.length > 0 && <p className="lines"><i className="will" />até, agora<i className="can" />até, no pior da previsão</p>}
+    <Card title="Casas e construções ao alcance" note="até">
+      {!rows.length && <p className="hint">Ainda não há estudo de onde a água chega nas cidades deste filtro.</p>}
+      {rows.length > 0 && <div className="reached" style={{ "--rows": rows.length + 1 } as React.CSSProperties}>
+        <p><span /><em>agora</em><em>previsão</em><em>recorde</em></p>
+        {rows.map(({ p, is, may, great }) => { const most = Math.max(1, great, may); return <Town key={p.slug} place={p} onChoose={onChoose} onLit={onLit}><div>{may > 0 && <i className="can" style={{ width: `${(may / most) * 100}%` }} />}{is > 0 && <i className="will" style={{ width: `${(is / most) * 100}%` }} />}</div><em className={is ? "may" : "no"}>{count(is)}</em><em className={may ? "may" : "no"}>{count(may)}</em><em>{count(great)}</em></Town>; })}
+      </div>}
+      {rows.length > 0 && <p className="lines"><i className="will" />agora<i className="can" />na previsão<i className="till" />na maior enchente</p>}
     </Card>
   );
 }
 
+/** Two gauges of one town would look like a mistake: the first stays. */
+const once = (all: Gauge[]) => all.filter((g, i) => all.findIndex((o) => o.name === g.name) === i);
+
 /** The gauges that move the most, up and down from one line. */
 function Moving({ gauges, now }: { gauges: Gauge[]; now: number }) {
   const all = gauges.filter((g) => isSpeaking(g, now) && g.speed !== null), up = all.filter((g) => g.speed! >= 1.5), low = all.filter((g) => g.speed! <= -1.5), still = all.length - up.length - low.length;
-  const shown = [...[...up].sort((a, b) => b.speed! - a.speed!).slice(0, 4), ...[...low].sort((a, b) => a.speed! - b.speed!).slice(0, 2).reverse()], most = Math.max(5, ...shown.map((g) => Math.abs(g.speed!)));
+  const shown = [...once([...up].sort((a, b) => b.speed! - a.speed!)).slice(0, 4), ...once([...low].sort((a, b) => a.speed! - b.speed!)).slice(0, 2).reverse()], most = Math.max(5, ...shown.map((g) => Math.abs(g.speed!)));
   return (
     <Card title="Rios subindo e baixando agora">
       <p className="three"><span><b>{up.length}</b>subindo</span><span><b>{still}</b>parados</span><span><b>{low.length}</b>baixando</span></p>
-      <div className="moving">
+      <div className="moving" style={{ "--rows": shown.length } as React.CSSProperties}>
         {shown.map((g) => <div key={g.code} className={g.speed! > 0 ? "up" : "down"}><span>{g.town}</span><div><i style={{ width: `${(Math.abs(g.speed!) / most) * 50}%` }} /></div><em>{g.speed! > 0 ? "+" : "−"}{count(Math.abs(g.speed!))} cm/h</em></div>)}
       </div>
     </Card>
@@ -81,7 +88,7 @@ function Rain({ places, onChoose, onLit }: Omit<Rows, "now">) {
   const wet = places.filter((p) => (p.rain24 ?? 0) >= 1).sort((a, b) => b.rain24! - a.rain24!), one = wet.filter((p, i) => wet.findIndex((q) => q.gauge === p.gauge) === i).slice(0, 8), most = Math.max(20, ...one.map((p) => p.rain24!));
   return (
     <Card title="Chuva nas últimas 24 horas">
-      {one.length === 0 ? <p className="hint">Nenhuma destas réguas mediu chuva.</p> : <div className="rain">{one.map((p) => <Town key={p.slug} place={p} onChoose={onChoose} onLit={onLit}><div><i style={{ width: `${(p.rain24! / most) * 100}%` }} /></div><em>{decimal(p.rain24!)} mm</em></Town>)}</div>}
+      {one.length === 0 ? <p className="hint">Nenhuma destas réguas mediu chuva.</p> : <div className="rain" style={{ "--rows": one.length } as React.CSSProperties}>{one.map((p) => <Town key={p.slug} place={p} onChoose={onChoose} onLit={onLit}><div><i style={{ width: `${(p.rain24! / most) * 100}%` }} /></div><em>{decimal(p.rain24!)} mm</em></Town>)}</div>}
     </Card>
   );
 }
@@ -92,7 +99,7 @@ function Rare({ gauges, now }: { gauges: Gauge[]; now: number }) {
   return (
     <Card title="Mais altos que o comum" note={`${high.length} de ${all.length} réguas`}>
       {!high.length && <p className="hint">Nenhuma régua está acima de 99% das leituras dela.</p>}
-      <div className="rare">{once.slice(0, 7).map((g) => <div key={g.code}><span>{g.town}</span><div><i style={{ width: `${Math.min(100, way(g) * 100)}%` }} /></div><em>{signed(g.last![1] - g.marks![0])}</em></div>)}</div>
+      <div className="rare" style={{ "--rows": Math.min(8, once.length) } as React.CSSProperties}>{once.slice(0, 8).map((g) => <div key={g.code}><span>{g.town}</span><div><i style={{ width: `${Math.min(100, way(g) * 100)}%` }} /></div><em>{signed(g.last![1] - g.marks![0])}</em></div>)}</div>
       {high.length > 0 && <p className="lines"><i className="wet" />acima do comum<i className="end" />recorde da régua</p>}
     </Card>
   );
@@ -100,13 +107,13 @@ function Rare({ gauges, now }: { gauges: Gauge[]; now: number }) {
 
 /** Nothing chosen: the state, or the river of the filter, in cards that are all in sight. */
 export function Overview({ places, gauges, now, onChoose, onLit }: Rows & { gauges: Gauge[] }) {
-  const near = (p: Place) => share(p, Math.max(mostOf(p) ?? 0, p.hours.at(-1)?.[1] ?? 0)), known = places.filter((p) => isFresh(p, now)).sort((a, b) => near(b) - near(a)), once = known.filter((p, i) => known.findIndex((q) => q.gauge === p.gauge) === i), hot: Grade[] = ["flood", "alarm", "attention"], own = { now, onChoose, onLit };
+  const near = (p: Place) => share(p, Math.max(mostOf(p) ?? 0, p.hours.at(-1)?.[1] ?? 0)), known = places.filter((p) => isFresh(p, now)).sort((a, b) => near(b) - near(a)), once = known.filter((p, i) => known.findIndex((q) => q.gauge === p.gauge) === i), own = { now, onChoose, onLit };
   return (
     <Scroll>
       <div className="cards state">
-        <Ahead places={once.filter((p) => hot.includes(gradeOf(p, now)))} {...own} />
+        <Ahead places={once.slice(0, 8)} {...own} />
         <Room places={once.slice(0, 8)} {...own} />
-        <Reached places={places.filter((p) => hot.includes(gradeOf(p, now)))} {...own} />
+        <Reached places={places} {...own} />
         <Moving gauges={gauges} now={now} />
         <Rain places={places} onChoose={onChoose} onLit={onLit} />
         <Rare gauges={gauges} now={now} />
