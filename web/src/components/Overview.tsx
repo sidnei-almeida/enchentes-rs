@@ -6,15 +6,10 @@ import type { Gauge, Place } from "@/lib/types";
 import { Badge } from "./Mark";
 import { Scroll } from "./ui";
 
-/** All the places in one line, from the worst: how much of the state has a warning. */
+/** What the title does not say: how many places have each of the other warnings. */
 export function Tally({ grades }: { grades: Grade[] }) {
   const some = GRADES.map((g) => ({ g, n: grades.filter((one) => one === g).length })).filter((s) => s.n);
-  return (
-    <div className="tally">
-      <div>{some.map(({ g, n }) => <i key={g} className={g} style={{ flexGrow: n }} />)}</div>
-      <p>{some.map(({ g, n }) => <span key={g} className={g}><b>{n}</b> {NAMES[g].toLowerCase()}</span>)}</p>
-    </div>
-  );
+  return <p className="tally">{some.slice(some[0]?.g === "none" ? 0 : 1).map(({ g, n }) => <span key={g} className={g}><b>{n}</b> {NAMES[g].toLowerCase()}</span>)}</p>;
 }
 
 const HOUR = 3_600_000;
@@ -30,10 +25,10 @@ function Ahead({ places, now, onChoose }: { places: Place[]; now: number; onChoo
   return (
     <section className="chart"><h3>Quando o rio pode ficar acima da inundação</h3>
       <div className="when">
+        <p><span /><em>agora<b>24 h</b><b>48 h</b></em></p>
         {rows.slice(0, 9).map(({ p, can, will }) => (
-          <button key={p.slug} type="button" onClick={() => onChoose(p.slug)}><span>{p.name}</span><div><i className="can" style={{ left: at(can![0]), right: `calc(100% - ${at(can![1])})` }} />{will && <i className="will" style={{ left: at(will[0]), right: `calc(100% - ${at(will[1])})` }} />}</div></button>
+          <button key={p.slug} type="button" onClick={() => onChoose(p.slug)}><span>{p.name}</span><div><i className="can" style={{ left: at(can![0]), right: `calc(100% - ${at(can![1])})` }} />{will && <i className="will" style={{ left: at(will[0]), right: `calc(100% - ${at(will[1])})` }} />}</div><em>{can![0] < 0.5 ? "agora" : `em ${count(can![0])} h`}</em></button>
         ))}
-        <p><span /><em>agora<b>12 h</b><b>24 h</b><b>36 h</b><b>48 h</b></em></p>
       </div>
       <p className="lines"><i className="will" />provável<i className="can" />pode</p>
     </section>
@@ -50,12 +45,12 @@ function Room({ places, now, onChoose }: { places: Place[]; now: number; onChoos
         {places.map((p) => { const last = p.hours.at(-1)?.[1] ?? 0, most = mostOf(p) ?? last, left = p.flood - last; return (
           <button key={p.slug} type="button" className={gradeOf(p, now)} onClick={() => onChoose(p.slug)}>
             <span>{p.name}</span>
-            <div><i className="high" style={{ width: way(p, Math.max(most, last)) }} /><i className="now" style={{ width: way(p, last) }} /></div>
+            <div><i className="now" style={{ width: way(p, last) }} />{most > last && <i className="high" style={{ left: way(p, last), width: `calc(${way(p, most)} - ${way(p, last)})` }} />}<u style={{ left: way(p, last) }} /></div>
             <em>{left <= 0 ? `${metres(-left)} acima` : metres(left)}</em>
           </button>
         ); })}
       </div>
-      {places.length > 0 && <p className="lines"><i className="came" />agora<i className="fan" />onde pode chegar<i className="flood" />nível de inundação</p>}
+      {places.length > 0 && <p className="lines"><i className="dot" />agora<i className="high" />onde pode chegar<i className="flood" />nível de inundação</p>}
     </section>
   );
 }
@@ -63,14 +58,13 @@ function Room({ places, now, onChoose }: { places: Place[]; now: number; onChoos
 /** The gauges that move the most, up and down from one line. */
 function Moving({ gauges, now }: { gauges: Gauge[]; now: number }) {
   const all = gauges.filter((g) => isSpeaking(g, now) && g.speed !== null), up = all.filter((g) => g.speed! >= 1.5), low = all.filter((g) => g.speed! <= -1.5), still = all.length - up.length - low.length;
-  const shown = [...[...up].sort((a, b) => b.speed! - a.speed!).slice(0, 6), ...[...low].sort((a, b) => a.speed! - b.speed!).slice(0, 3).reverse()], most = Math.max(5, ...shown.map((g) => Math.abs(g.speed!)));
+  const shown = [...[...up].sort((a, b) => b.speed! - a.speed!).slice(0, 5), ...[...low].sort((a, b) => a.speed! - b.speed!).slice(0, 3).reverse()], most = Math.max(5, ...shown.map((g) => Math.abs(g.speed!)));
   if (!all.length) return null;
   return (
     <section className="chart"><h3>Rios subindo e baixando agora</h3>
-      <div className="split"><i className="up" style={{ flexGrow: up.length }} /><i style={{ flexGrow: still }} /><i className="down" style={{ flexGrow: low.length }} /></div>
-      <p className="three"><span><b>{up.length}</b> subindo</span><span><b>{still}</b> parados</span><span><b>{low.length}</b> baixando</span></p>
+      <p className="three"><span><b>{up.length}</b>subindo</span><span><b>{still}</b>parados</span><span><b>{low.length}</b>baixando</span></p>
       <div className="moving">
-        {shown.map((g) => <div key={g.code} className={g.speed! > 0 ? "up" : "down"}><span>{g.town}<small>{g.river}</small></span><div><i style={{ width: `${(Math.abs(g.speed!) / most) * 50}%` }} /></div><em>{g.speed! > 0 ? "+" : "−"}{count(Math.abs(g.speed!))} cm/h</em></div>)}
+        {shown.map((g) => <div key={g.code} className={g.speed! > 0 ? "up" : "down"}><span>{g.town}</span><div><i style={{ width: `${(Math.abs(g.speed!) / most) * 50}%` }} /></div><em>{g.speed! > 0 ? "+" : "−"}{count(Math.abs(g.speed!))} cm/h</em></div>)}
       </div>
     </section>
   );

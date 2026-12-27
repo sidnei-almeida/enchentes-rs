@@ -1,33 +1,28 @@
 import type { Map as Chart } from "maplibre-gl";
 
 type Pen = CanvasRenderingContext2D;
-const SIZE = 24, DENSE = 3;
+const SIZE = 24, DENSE = 3, DARK = "#0b0b0c";
 
 function draw(paint: (pen: Pen) => void): ImageData {
   const canvas = document.createElement("canvas"); canvas.width = canvas.height = SIZE * DENSE;
-  const pen = canvas.getContext("2d")!; pen.scale(DENSE, DENSE); pen.lineCap = pen.lineJoin = "round"; paint(pen);
+  const pen = canvas.getContext("2d")!; pen.scale(DENSE, DENSE); pen.lineCap = "butt"; pen.lineJoin = "miter"; paint(pen);
   return pen.getImageData(0, 0, canvas.width, canvas.height);
 }
-/** A gauge: the arrow says where the river is going, the colour how rare its level is. */
-const arrow = (way: "up" | "down" | "still" | "mute", color: string, full: boolean) => draw((pen) => {
-  pen.strokeStyle = "#0c1114"; pen.lineWidth = 6.5; pen.fillStyle = color;
-  const shape = new Path2D(way === "up" ? "M12 5.5L18.6 17.5L12 14.4L5.4 17.5Z" : way === "down" ? "M12 18.5L18.6 6.5L12 9.6L5.4 6.5Z" : way === "still" ? "M5.6 12H18.4" : "M7.4 7.4L16.6 16.6M16.6 7.4L7.4 16.6");
-  pen.stroke(shape); pen.strokeStyle = color; pen.lineWidth = way === "still" ? 3.4 : way === "mute" ? 2.2 : 1.8; if (full && way !== "still" && way !== "mute") pen.fill(shape); pen.stroke(shape);
-});
-const SIGNS = {
-  school: "M4 10L12 6L20 10L12 14ZM7.5 12V16.2C9 17.8 15 17.8 16.5 16.2V12",
-  health: "M12 6.5V17.5M6.5 12H17.5",
-  fire: "M12 5C13 8.5 16.6 10 16.6 13.8A4.6 4.6 0 0 1 7.4 13.8C7.4 11.8 8.6 11 9.4 9.2C10.4 10 10.8 10.6 11 11.4C11.8 9.6 12.4 7.6 12 5Z",
-  police: "M12 5L18 7.4V12C18 15.6 15.4 18 12 19.2C8.6 18 6 15.6 6 12V7.4Z",
+const line = (path: string, color: string, wide: number, around = 3.4) => draw((pen) => { const p = new Path2D(path); pen.lineWidth = wide + around; pen.strokeStyle = DARK; pen.stroke(p); pen.lineWidth = wide; pen.strokeStyle = color; pen.stroke(p); });
+/** A gauge: where the river is going, brighter the rarer its level is. */
+const WAYS = { up: "M5.6 15.2L12 8.8L18.4 15.2", down: "M5.6 8.8L12 15.2L18.4 8.8", still: "M7 12H17" };
+/** What serves the town. The same parts as the mark: each one stands on a half disc, but for the cross. No plate behind them. */
+const SIGNS: Record<string, string> = {
+  school: "M12 3.4L22.4 8.6L12 13.8L1.6 8.6ZM5.8 12.4L12 15.5L18.2 12.4V14.6A6.2 6.2 0 0 1 5.8 14.6Z",
+  health: "M8.8 4H15.2V8.8H20V15.2H15.2V20H8.8V15.2H4V8.8H8.8Z",
+  fire: "M13 2.4C13.4 6.8 19 8.8 19 14A7 7 0 0 1 5 14C5 11.2 6.3 9.2 7.6 7.4C8.2 9 9 9.8 10.2 10.2C10.6 7.4 11.2 4.8 13 2.4Z",
+  police: "M4.6 4.4H19.4V13A7.4 7.4 0 0 1 4.6 13Z",
 };
-const sign = (path: string, wet: boolean) => draw((pen) => {
-  pen.beginPath(); pen.roundRect(1.5, 1.5, 21, 21, 6); pen.fillStyle = wet ? "#ff6b5e" : "#1d282e"; pen.fill(); pen.lineWidth = 1.2; pen.strokeStyle = wet ? "#ffd3ce" : "#52636c"; pen.stroke();
-  pen.lineWidth = 1.9; pen.strokeStyle = wet ? "#1a0504" : "#b9c6cc"; pen.stroke(new Path2D(path));
-});
+const sign = (path: string, wet: boolean) => draw((pen) => { const p = new Path2D(path); pen.lineWidth = 4; pen.strokeStyle = DARK; pen.lineJoin = "round"; pen.stroke(p); pen.fillStyle = wet ? "#ff6459" : "#8f8f98"; pen.fill(p); });
 
 export function addIcons(map: Chart) {
   const add = (name: string, image: ImageData) => { if (!map.hasImage(name)) map.addImage(name, image, { pixelRatio: DENSE }); };
-  for (const way of ["up", "down", "still"] as const) { add(`${way}0`, arrow(way, "#6f98a8", false)); add(`${way}1`, arrow(way, "#a5d0e0", true)); add(`${way}2`, arrow(way, "#ffffff", true)); }
-  add("mute", arrow("mute", "#8b7fa6", false));
+  for (const way of ["up", "down", "still"] as const) { add(`${way}0`, line(WAYS[way], "#7f8b91", 1.9)); add(`${way}1`, line(WAYS[way], "#c3d3da", 2.3)); add(`${way}2`, line(WAYS[way], "#ffffff", 3)); }
+  add("mute", line("M8.6 8.6L15.4 15.4M15.4 8.6L8.6 15.4", "#56565e", 1.8));
   for (const [name, path] of Object.entries(SIGNS)) { add(`${name}0`, sign(path, false)); add(`${name}1`, sign(path, true)); }
 }

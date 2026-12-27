@@ -3,7 +3,7 @@
 import { ago, count, decimal, metres, rate, span, speedOf } from "@/lib/format";
 import { gradeOf, hoursOf, isFresh, isSpeaking, isRelief, isStudied, meansOf, mostOf, NAMES, silence, stepAt, thingsOf } from "@/lib/risk";
 import type { Gauge, Place, Warning } from "@/lib/types";
-import { Icon, type IconName } from "./Icon";
+import { Icon } from "./Icon";
 import { Badge } from "./Mark";
 import { Ruler } from "./Ruler";
 import { Fact, Scroll } from "./ui";
@@ -21,7 +21,7 @@ function Reach({ place, cm, when }: { place: Place; cm: number; /** Of a level t
       <Fact label={`${Things(place)} alcançadas${when ?? ""}`} big note={isRelief(place) ? "Contadas do alto, com galpões, na água estimada pelo relevo" : `Mais provável: ${count(step.home)}`}>até {count(step.homeHigh)}</Fact>
       <div className="pair">
         <Fact label="Escolas">{step.schoolHigh ? `até ${count(step.schoolHigh)}` : "nenhuma"}</Fact>
-        <Fact label="Postos e clínicas">{step.healthHigh ? `até ${count(step.healthHigh)}` : "nenhum"}</Fact>
+        <Fact label="Postos">{step.healthHigh ? `até ${count(step.healthHigh)}` : "nenhum"}</Fact>
       </div>
     </>
   );
@@ -97,11 +97,11 @@ export function Rise({ place, cm, onMove, onNow }: { place: Place; cm: number; o
 
 /** What the water does to the town at a level, over the map: it changes while the river is dragged or climbs by itself. */
 export function Climb({ place, cm, playing, note, onPlay }: { place: Place; cm: number; playing: boolean; note: string | null; onPlay: () => void }) {
-  const step = stepAt(place, cm), top = place.steps.at(-1)!, streets = place.streets.filter((s) => s.level <= cm).length, rows: [IconName, string, number, number][] = [["home", thingsOf(place), step?.homeHigh ?? 0, top.homeHigh], ["school", "escolas", step?.schoolHigh ?? 0, top.schoolHigh], ["health", "postos e clínicas", step?.healthHigh ?? 0, top.healthHigh], ...(place.streets.length ? [["street", "ruas com nome", streets, place.streets.length] as [IconName, string, number, number]] : [])];
+  const step = stepAt(place, cm), rows: [string, number][] = [[thingsOf(place), step?.homeHigh ?? 0], ["escolas", step?.schoolHigh ?? 0], ["postos e clínicas", step?.healthHigh ?? 0], ...(place.streets.length ? [["ruas", place.streets.filter((s) => s.level <= cm).length] as [string, number]] : [])];
   return (
     <div className="climb">
       <header><p><strong>{place.name}</strong> com o rio em</p><b>{metres(cm)}</b><button type="button" className="play" onClick={onPlay}><Icon name={playing ? "pause" : "play"} />{playing ? "Pausar" : "Simular a subida"}</button></header>
-      <ul>{rows.map(([icon, name, n, most]) => <li key={name} className={n ? "" : "none"}><Icon name={icon} /><b>{n ? `até ${count(n)}` : "0"}</b><span>{name}</span><i><u style={{ transform: `scaleX(${most ? Math.min(1, n / most) : 0})` }} /></i></li>)}</ul>
+      <ul>{rows.map(([name, n]) => <li key={name} className={n ? "" : "none"}><b>{n ? `até ${count(n)}` : "0"}</b><span>{name}</span></li>)}</ul>
       {note && <p className="note">{note}</p>}
     </div>
   );

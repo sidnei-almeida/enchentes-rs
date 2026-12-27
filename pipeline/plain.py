@@ -187,11 +187,20 @@ def place(slug: str) -> tuple[str, dict]:
 
 
 def limits() -> None:
-    """The municipality of each place."""
-    rows = []
+    """The municipality of each place, and the piece of the map that stays in the light with it: all of its water too.
+    Where a river is the border its banks already show it, and the official line would only cut the water."""
+    rows, beds = [], [shape(f["geometry"]) for f in json.loads((OUT / "beds.json").read_text())["features"]]
+    drawn = json.loads(DRAWN.read_text())
     for slug, spot in SPOTS.items():
         whole = shapely.make_valid(shapely.union_all([shape(f["geometry"]) for f in json.loads(Path(f"data/places/limites/{spot['town']}.json").read_text())["features"]]))
         rows.append((shapely.simplify(whole, 12 * METRE), {"s": slug}))
+        d, frame = drawn[slug], shapely.box(*box_of(slug)).buffer(0.03)
+        water = [shape(f["geometry"]) for f in json.loads((OUT / d["from"] / f"{d['levels'][-1]}.json").read_text())["features"] if f["geometry"]["type"].endswith("Polygon")] + [shapely.intersection(b, frame) for b in beds if b.intersects(frame)]
+        lit = shapely.union_all([whole] + [shapely.make_valid(w) for w in water]).buffer(0.0004)
+        lit = shapely.simplify(shapely.union_all([shapely.Polygon(p.exterior) for p in shapely.get_parts(lit)]), 15 * METRE)
+        rivers = [shapely.LineString([(p["lon"], p["lat"]) for p in e["geometry"]]) for e in elements(slug) if e["type"] == "way" and e.get("tags", {}).get("waterway") == "river" and len(e["geometry"]) > 1]
+        shore = shapely.union_all([shapely.buffer(r, 0.0028) for r in rivers] + [shapely.buffer(shapely.make_valid(w), 0.0006) for w in water])
+        write(OUT / slug / "lit.json", [(lit, {"l": "lit"}), (shapely.difference(shapely.simplify(whole, 8 * METRE).boundary, shore), {"l": "edge"})])
     write(OUT / "limits.json", rows)
     print(f"limits: {(OUT / 'limits.json').stat().st_size // 1000} kB")
 

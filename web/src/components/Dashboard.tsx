@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { metres, momentOf } from "@/lib/format";
 import { drawnOf, gradeOf, GRADES, hoursOf, isFresh, isStudied, levelOf, mostOf, share, summary, thingsOf, waterAt, type Grade } from "@/lib/risk";
 import type { Film, Flood, Place, State } from "@/lib/types";
+import type { Pool } from "@/lib/water";
 import { Flow, Small } from "./Flow";
 import { Homes } from "./Homes";
 import { Icon } from "./Icon";
@@ -35,7 +36,12 @@ function useSorted(places: Place[], grades: Record<string, Grade>, view: View) {
 const useOnly = (places: Place[], view: View) => useMemo(() => (view === "rise" ? new Set(places.filter(isStudied).map((p) => p.slug)) : view === "past" ? new Set(places.filter((p) => p.floods.length).map((p) => p.slug)) : null), [places, view]);
 
 /** The water of now in the other places that are flooded. */
-const useOthers = (places: Place[], grades: Record<string, Grade>, view: View, slug: string | null) => useMemo(() => (view !== "now" ? [] : [...new Set(places.filter((p) => p.slug !== slug && grades[p.slug] === "flood").flatMap((p) => waterAt(p, p.hours.at(-1)![1]) ?? []))]), [places, grades, view, slug]);
+const useOthers = (places: Place[], grades: Record<string, Grade>, view: View, slug: string | null) => useMemo(() => {
+  if (view !== "now") return [];
+  const some = places.filter((p) => p.slug !== slug && grades[p.slug] === "flood" && waterAt(p, p.hours.at(-1)![1])), mine = places.find((p) => p.slug === slug)?.gauge;
+  // Towns that share a gauge share the water.
+  return some.filter((p, i) => p.gauge !== mine && some.findIndex((q) => q.gauge === p.gauge) === i).map((p): Pool => { const cm = p.hours.at(-1)![1]; return { slug: p.slug, cm, rest: Number(waterAt(p, cm)!.split("/")[1]), next: null }; });
+}, [places, grades, view, slug]);
 
 /** The marks of the map. In the views about one place, `other` is the level it has there, not the one of now. */
 function usePins(places: Place[], grades: Record<string, Grade>, now: number, slug: string | null, other: number | null) {
@@ -71,7 +77,7 @@ export function Dashboard({ first }: { first: State }) {
   const others = useOthers(places, grades, view, slug);
   const water: Water = {
     cm: shown, told, others, next: coming,
-    ran: !place ? null : coming !== null ? waterAt(place, coming) : !flood || !drawnOf(place) ? null : great ? `${slug}/2024` : waterAt(place, flood.peak),
+    ran: !place ? null : coming !== null ? waterAt(place, coming) : !flood || !drawnOf(place) ? null : great ? `${slug}/2024` : hour === null ? null : waterAt(place, flood.peak),
     ranTold: coming !== null ? `Até onde pode ir nas próximas ${hoursOf(place!)} horas, se o rio chegar a ${metres(coming)}` : !flood ? "" : great ? "Onde os satélites viram água em maio de 2024" : `Até onde a água foi com o pico de ${metres(flood.peak)}, calculado pelo nível`,
   };
   const pins = usePins(places, grades, now, view === "now" ? null : slug, shown), { calling, quiet, nearest } = useSorted(places, grades, view), only = useOnly(places, view);
@@ -119,11 +125,11 @@ export function Dashboard({ first }: { first: State }) {
           </aside>
           <section className="panel strip" data-cover>
             {view === "now" && place && <><h3>Últimos 3 dias e próximas {hoursOf(place)} horas em {place.name}</h3><Flow hours={place.hours} forecast={place.forecast} flood={place.flood} alert={place.alert} now={now} name={place.name} /></>}
-            {view === "now" && !place && <><h3>Os sete mais perto de inundar: 3 dias medidos, a previsão tracejada e o nível de inundação em vermelho</h3>{nearest.length === 0 && <p className="empty">Nenhuma régua com leitura recente e previsão em dia.</p>}<div className="smalls">{nearest.map((p) => <button key={p.slug} type="button" onClick={() => setChosen(p.slug)} onPointerEnter={() => setLit(p.slug)} onPointerLeave={() => setLit(null)}><span>{p.name}</span><Small hours={p.hours} forecast={p.forecast} flood={p.flood} usual={p.usual} now={now} /></button>)}</div></>}
+            {view === "now" && !place && <><h3>Os sete mais perto de inundar<small>3 dias e a previsão</small></h3>{nearest.length === 0 && <p className="empty">Nenhuma régua com leitura recente e previsão em dia.</p>}<div className="smalls">{nearest.map((p) => <button key={p.slug} type="button" onClick={() => setChosen(p.slug)} onPointerEnter={() => setLit(p.slug)} onPointerLeave={() => setLit(null)}><span>{p.name}</span><b>{metres(p.hours.at(-1)![1])}</b><em className={p.hours.at(-1)![1] >= p.flood ? "over" : ""}>{p.hours.at(-1)![1] >= p.flood ? `${metres(p.hours.at(-1)![1] - p.flood)} acima` : `faltam ${metres(p.flood - p.hours.at(-1)![1])}`}</em><Small hours={p.hours} forecast={p.forecast} flood={p.flood} usual={p.usual} now={now} /></button>)}</div></>}
             {view === "rise" && place && <><h3>{thingsOf(place) === "casas" ? "Casas" : "Construções"} alcançadas conforme o rio sobe</h3><Homes place={place} cm={level} onMove={move} /></>}
             {view === "past" && place && flood && (
               <div className="record-and-film">
-                <div><h3>{floods.length} enchentes no registro, pela altura do pico</h3><Ages place={place} chosen={flood} hasFilm={(f) => filmOf(films, places, place, f) !== null} onChoose={(f) => { setPicked((old) => ({ ...old, [place.slug]: f.start })); setHour(null); setPlaying(false); }} /></div>
+                <div><h3>{floods.length} enchentes no registro<small>acima do nível de inundação</small></h3><Ages place={place} chosen={flood} hasFilm={(f) => filmOf(films, places, place, f) !== null} onChoose={(f) => { setPicked((old) => ({ ...old, [place.slug]: f.start })); setHour(null); setPlaying(false); }} /></div>
                 <div>{film ? <><h3 className="lines"><i className="came" />medido na régua<i className="told" />provável, dito 12 horas mais cedo<i className="fan" />até onde podia chegar</h3><PastChart film={film} place={place} at={hour === null ? null : at} title={monthOf(flood)} onAt={(i) => { setPlaying(false); setHour(i); }} /></> : <p className="empty">Desta enchente há só o pico: {metres(flood.peak)}. {films.some((f) => f.slug === place.slug) ? "A previsão hora a hora existe a partir de 2022." : "A previsão hora a hora das enchentes antigas existe, por enquanto, só nos vales do Taquari e do Caí."}</p>}</div>
               </div>
             )}

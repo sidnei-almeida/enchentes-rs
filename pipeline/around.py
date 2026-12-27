@@ -2,6 +2,7 @@
 
 Everything is open: ANADEM (UFRGS and ANA), Microsoft and Google building outlines, OpenStreetMap and IBGE. A file that is there is not asked again.
 data/places/spots.json has the places, from the database. Run: python -m pipeline.around [spots | ground | streets | borders | buildings]
+The borders come in a format that needs one more library: uv run --with pyshp python -m pipeline.around borders
 The buildings of the western border come from a set that needs two more libraries: uv run --with duckdb --with s2sphere python -m pipeline.around west
 """
 import csv
@@ -26,7 +27,7 @@ ROOT, PLACES_FILE = Path("data/risco"), Path("data/places/spots.json")
 SPOTS: dict[str, dict] = json.loads(PLACES_FILE.read_text()) if PLACES_FILE.exists() else {}
 SIDE, UPDOWN, CELL = 0.085, 0.07, 1 / 3600
 AGENT = {"User-Agent": "river-map-build/1.0"}
-IBGE = "https://servicodados.ibge.gov.br/api/v3/malhas/municipios/{}?formato=application/vnd.geo%2Bjson&qualidade=maxima"
+IBGE = "https://geoftp.ibge.gov.br/organizacao_do_territorio/malhas_territoriais/malhas_municipais/municipio_2024/UFs/RS/RS_Municipios_2024.zip"
 TERRAIN = "/vsicurl/https://metadados.snirh.gov.br/files/anadem_v1_tiles/anadem_v1_{}.tif"
 MICROSOFT = "https://minedbuildings.z5.web.core.windows.net/global-buildings/dataset-links.csv"
 JOINED = "https://data.source.coop/vida/google-microsoft-osm-open-buildings/geoparquet/by_country_s2/country_iso=BRA/{}.parquet"
@@ -183,6 +184,23 @@ def west() -> None:
         print(slug, base.execute(f"select count(*) from '{out}'").fetchone(), flush=True)
 
 
+def borders() -> None:
+    """The border of each municipality in full detail: the service of IBGE only gives a rough one."""
+    import shapefile
+
+    path = Path("data/places/malha/RS_Municipios_2024.zip")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    ask(IBGE, path)
+    wanted, out = {str(s["town"]) for s in SPOTS.values()}, Path("data/places/limites")
+    out.mkdir(parents=True, exist_ok=True)
+    with shapefile.Reader(str(path)) as rows:
+        for row in rows.iterShapeRecords():
+            code = str(row.record["CD_MUN"])
+            if code in wanted:
+                (out / f"{code}.json").write_text(json.dumps({"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"codarea": code}, "geometry": row.shape.__geo_interface__}]}))
+    print(len(wanted), "borders")
+
+
 def main(only: list[str]) -> None:
     if "spots" in only or not SPOTS:
         spots()
@@ -192,8 +210,7 @@ def main(only: list[str]) -> None:
         with ThreadPoolExecutor(3) as pool:
             print(*pool.map(ground, SPOTS), sep="\n")
     if not only or "borders" in only:
-        with ThreadPoolExecutor(4) as pool:
-            print(*pool.map(lambda c: ask(IBGE.format(c), Path(f"data/places/limites/{c}.json")), {s["town"] for s in SPOTS.values()}), sep="\n")
+        borders()
     if not only or "streets" in only:
         # One at a time: the server is a volunteer's.
         for slug in SPOTS:

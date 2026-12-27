@@ -19,7 +19,7 @@ export function Scores({ places, chosen, onChoose }: { places: Place[]; chosen: 
             {places.map((p) => (
               <tr key={p.slug} className={chosen === p.slug ? "on" : ""}>
                 <th scope="row"><button type="button" onClick={() => onChoose(p.slug)}>{p.name}<small>{p.river}</small></button></th><td>{metres(p.flood)}</td>
-                {WARN.flatMap((w) => { const s = p.scores[w]; return [<td key={`${w}a`}><b>{s ? `${s.warned} de ${s.floods}` : "—"}</b></td>, <td key={`${w}b`}>{s ? span(s.median) : "—"}</td>, <td key={`${w}c`}>{s ? decimal(s.falsePerYear) : "—"}</td>]; })}
+                {WARN.flatMap((w) => { const s = p.scores[w]; return [<td key={`${w}a`} className="hits">{s ? <><b>{s.warned} de {s.floods}</b><i><u style={{ width: `${(s.warned / Math.max(1, s.floods)) * 100}%` }} /></i></> : "—"}</td>, <td key={`${w}b`}>{s ? span(s.median) : "—"}</td>, <td key={`${w}c`}>{s ? decimal(s.falsePerYear) : "—"}</td>]; })}
               </tr>
             ))}
           </tbody>

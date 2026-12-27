@@ -1,0 +1,146 @@
+"""A picture of each place from which the screen makes moving water: web/public/map/<slug>/depth.webp.
+
+Red is the level of the river that first wets each spot, read between the outlines that are already drawn, so the water can rise without steps
+and be darker where it is deeper: 0 is the river itself, 250 the last outline and more is dry. Green and blue are where the water goes there
+and how fast, from the direction of the rivers (OpenStreetMap draws them downstream). A smaller grey picture, arrive.webp, says when the water
+gets to each spot, from where the river comes in: along the bed first, then out over the low land. The numbers that go with them are in
+web/src/lib/depth.json. The bed has a picture of its own, bed.webp, finer than one spot, so that its banks are never steps.
+Run after the outlines: python -m pipeline.depth [a place ...]
+"""
+import json
+import sys
+from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
+from pathlib import Path
+
+import numpy as np
+import shapely
+from PIL import Image
+from rasterio import features
+from rasterio.transform import from_bounds
+from scipy.ndimage import distance_transform_edt, gaussian_filter
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import dijkstra
+from shapely.geometry import shape
+
+from pipeline.around import SPOTS, elements, water_of
+from pipeline.shapes import OUT
+
+FACTS = Path("web/src/lib/depth.json")
+WIDE, SIDE, UPDOWN = 1024, 0.105, 0.085
+UNDER = 150  # cm under the first outline from where the water leaves the bed
+SPREAD = 260  # metres from the middle of the river where the water loses most of its speed
+
+
+def parts(path: Path) -> list:
+    return [shape(f["geometry"]) for f in json.loads(path.read_text())["features"] if f["geometry"]["type"].endswith("Polygon")]
+
+
+def streams(slug: str) -> list[tuple[object, float]]:
+    """The rivers with a name, the one of the gauge first; the others are slower."""
+    own, _ = water_of(slug)
+    known = {shapely.to_wkb(o) for o in own}
+    others = [shapely.LineString([(p["lon"], p["lat"]) for p in e["geometry"]]) for e in elements(slug) if e["type"] == "way" and e.get("tags", {}).get("waterway") == "river" and len(e["geometry"]) > 1]
+    return [(o, 1.0) for o in own] + [(o, 0.55) for o in others if shapely.to_wkb(o) not in known]
+
+
+def arrival(red: np.ndarray, own: list, frame, inside) -> np.ndarray:
+    """When the water gets to each spot, 0 to 255: quick down the bed, slower over land that floods, slowest over what stays dry."""
+    small = red[: red.shape[0] // 4 * 4, : red.shape[1] // 4 * 4].reshape(red.shape[0] // 4, 4, red.shape[1] // 4, 4)
+    bed, low = small.min((1, 3)) == 0, small.min((1, 3)) <= 250
+    pace = np.where(bed, 1.0, np.where(low, 2.6, 7.0))
+    rows, cols = pace.shape
+    ids = np.arange(rows * cols).reshape(rows, cols)
+    pairs = []
+    for down, right, far in ((0, 1, 1), (1, 0, 1), (1, 1, 1.414), (1, -1, 1.414)):
+        a = ids[: rows - down, max(0, -right) : cols - max(0, right)]
+        b = ids[down:, max(0, right) : cols + min(0, right)]
+        pairs.append((a.ravel(), b.ravel(), far * (pace.ravel()[a.ravel()] + pace.ravel()[b.ravel()]) / 2))
+    a, b, cost = (np.concatenate(p) for p in zip(*pairs))
+    graph = coo_matrix((cost, (a, b)), shape=(rows * cols, rows * cols)).tocsr()
+    # Where the river comes in: the beginning of its longest stretch in the picture.
+    joined = shapely.line_merge(shapely.MultiLineString(own), directed=True)
+    runs = [r for line in shapely.get_parts(joined) for r in shapely.get_parts(shapely.intersection(line, inside)) if r.length > 0]
+    lon, lat = max(runs, key=lambda r: r.length).coords[0]
+    row, col = min(rows - 1, max(0, int((lat - frame.f) / frame.e / 4))), min(cols - 1, max(0, int((lon - frame.c) / frame.a / 4)))
+    when = dijkstra(graph, directed=False, indices=ids[row, col]).reshape(rows, cols)
+    when = gaussian_filter(when, 1.5)
+    return np.clip((when - when.min()) / (np.percentile(when[low], 99) - when.min()), 0, 1) * 255
+
+
+def place(slug: str, source: str, levels: list[int]) -> tuple[str, dict]:
+    spot = SPOTS[slug]
+    box = (spot["lon"] - SIDE, spot["lat"] - UPDOWN, spot["lon"] + SIDE, spot["lat"] + UPDOWN)
+    metres = 2 * SIDE * 111_320 * np.cos(np.radians(spot["lat"])) / WIDE
+    size = round(2 * UPDOWN * 110_900 / metres), WIDE
+    frame = from_bounds(*box, size[1], size[0])
+    inside = shapely.box(*box)
+    paint = lambda shapes: features.rasterize(shapes, out_shape=size, transform=frame) > 0 if shapes else np.zeros(size, bool)
+    bed = paint([b for b in parts(OUT / "beds.json") if b.intersects(inside)])
+    lines = streams(slug)
+    bed |= paint([shapely.buffer(one, 0.00012) for one, weight in lines if weight == 1])
+    fine = from_bounds(*box, size[1] * 4, size[0] * 4)
+    banks = features.rasterize([b for b in parts(OUT / "beds.json") if b.intersects(inside)] + [shapely.buffer(one, 0.00012) for one, weight in lines if weight == 1], out_shape=(size[0] * 4, size[1] * 4), transform=fine)
+    banks = gaussian_filter(banks.reshape(size[0], 4, size[1], 4).mean((1, 3)).astype("float32"), 0.6)
+    base, top = levels[0] - UNDER, levels[-1]
+    level, below, low = np.full(size, np.nan, "float32"), bed, base
+    for cm in levels:
+        wet = paint(parts(OUT / source / f"{cm}.json")) | below
+        ring = wet & ~below
+        if ring.any():
+            near, far = distance_transform_edt(~below), distance_transform_edt(wet)
+            level[ring] = low + (cm - low) * (near / (near + far))[ring]
+        below, low = wet, cm
+    # Dry ground goes on rising from the last shore, so that the edge of the water is never a step.
+    away = distance_transform_edt(~below)
+    level[bed] = base
+    level = np.where(below, level, 0)
+    level = np.where(below, level, top + np.minimum(away * (top - base) / 90, (top - base) * 0.02))
+    # Flat land leaves crumbs along the shore: smoothed out, always towards more water and never less.
+    level = np.where(bed, base, np.minimum(gaussian_filter(level, 0.9), gaussian_filter(level, 2.4)))
+    red = np.where(bed & (gaussian_filter(bed.astype("float32"), 0.7) > 0.6), 0, np.clip(1 + (level - base) / (top - base) * 249, 1, 255))
+    # The way of the water: that of the nearest stretch of river, smoothed over the bends.
+    east, north, weight = np.zeros(size, "float32"), np.zeros(size, "float32"), np.zeros(size, "float32")
+    for one, strong in lines:
+        steps = np.arange(0, one.length, 0.00012)
+        if len(steps) < 2:
+            continue
+        spots = shapely.get_coordinates(shapely.line_interpolate_point(one, steps))
+        way = np.gradient(spots, axis=0) * (0.875, 1)
+        way /= np.maximum(np.hypot(*way.T), 1e-12)[:, None]
+        col, row = ((spots[:, 0] - frame.c) / frame.a).astype(int), ((spots[:, 1] - frame.f) / frame.e).astype(int)
+        ok = (col >= 0) & (row >= 0) & (col < size[1]) & (row < size[0])
+        np.add.at(east, (row[ok], col[ok]), way[ok, 0] * strong)
+        np.add.at(north, (row[ok], col[ok]), way[ok, 1] * strong)
+        np.maximum.at(weight, (row[ok], col[ok]), strong)
+    if weight.any():
+        far, (row, col) = distance_transform_edt(weight == 0, return_indices=True)
+        east, north = gaussian_filter(east[row, col], 5), gaussian_filter(north[row, col], 5)
+        length = np.maximum(np.hypot(east, north), 1e-9)
+        fast = np.where(red == 0, 0.8, 0) + np.where(red == 0, 0.2, 0.62) * np.exp(-far * metres / SPREAD) * weight[row, col] + np.where(red == 0, 0, 0.12)
+        fast = gaussian_filter(np.clip(fast, 0, 1), 1.2)
+        east, north = east / length * fast, north / length * fast
+    picture = np.stack([np.round(red), np.round(127.5 + 127 * east), np.round(127.5 + 127 * north)], axis=-1).clip(0, 255).astype("uint8")
+    picture[..., 0] = np.maximum(picture[..., 0], 1)
+    Image.fromarray((banks * 255).round().astype("uint8")).save(OUT / slug / "bed.webp", lossless=True, method=4)
+    path = OUT / slug / "depth.webp"
+    Image.fromarray(picture).save(path, lossless=True, quality=70, method=4)
+    Image.fromarray(arrival(np.round(red), [one for one, weight in lines if weight == 1], frame, inside).astype("uint8")).save(OUT / slug / "arrive.webp", quality=95, method=6)
+    # Where the study itself was cut the water does not end: the screen lets it fade out there.
+    low = np.argwhere((red > 0) & (red <= 250))
+    cut = [round(float(v), 4) for v in (low[:, 1].min() / size[1], low[:, 0].min() / size[0], low[:, 1].max() / size[1], low[:, 0].max() / size[0])]
+    print(f"{slug}: {size[1]} x {size[0]}, {metres:.0f} m a spot, {path.stat().st_size // 1000} kB", flush=True)
+    return slug, {"box": [round(v, 5) for v in box], "base": base, "top": top, "size": [size[1], size[0]], "metres": round(metres, 2), "cut": cut}
+
+
+def main(only: list[str]) -> None:
+    drawn = json.loads(Path("web/src/lib/drawn.json").read_text())
+    jobs = [(slug, d["from"], d["levels"]) for slug, d in drawn.items() if not only or slug in only]
+    with ProcessPoolExecutor(8, mp_context=get_context("spawn")) as pool:
+        found = dict(pool.map(place, *zip(*jobs)))
+    known = json.loads(FACTS.read_text()) if FACTS.exists() else {}
+    FACTS.write_text(json.dumps(known | found, indent=1) + "\n")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

@@ -2,10 +2,10 @@
 
 import { useEffect, useRef } from "react";
 import { ago, metres } from "@/lib/format";
-import { hoursOf, isFresh, levelOf, mostOf, speedOfPlace, type Grade } from "@/lib/risk";
+import { GRADES, hoursOf, isFresh, levelOf, mostOf, speedOfPlace, type Grade } from "@/lib/risk";
 import type { Place } from "@/lib/types";
-import { Icon, type IconName } from "./Icon";
-import { Drop, partOf } from "./Mark";
+import { Icon } from "./Icon";
+import { Sign } from "./Mark";
 import { Scroll } from "./ui";
 
 export const VIEWS = { now: "Situação", rise: "Se o rio subir", past: "Enchentes passadas", score: "Acertos" };
@@ -26,20 +26,21 @@ export function Rail({ view, calling, quiet, grades, now, made, chosen, lit, onO
     const a = box.getBoundingClientRect(), b = one.getBoundingClientRect();
     if (b.top < a.top) box.scrollTop += b.top - a.top - 40; else if (b.bottom > a.bottom) box.scrollTop += b.bottom - a.bottom + 40;
   }, [chosen, view]);
+  const warned: Grade[] = Object.values(grades).filter((g) => g !== "none" && g !== "blind");
   const row = (p: Place) => {
     const grade = grades[p.slug], most = mostOf(p), speed = speedOfPlace(p), hot = calling.includes(p);
     return (
       <button key={p.slug} type="button" className={`row ${grade} ${hot ? "hot" : ""} ${chosen === p.slug ? "chosen" : ""} ${lit === p.slug ? "lit" : ""}`} aria-pressed={chosen === p.slug} onClick={() => onChoose(p.slug)} onPointerEnter={() => onLit(p.slug)} onPointerLeave={() => onLit(null)}>
-        <Drop grade={grade} part={partOf(p, now)} />
+        {hot && <Sign grade={grade} />}
         <span><b>{p.name}</b>{hot && <small>{most === null ? "sem previsão" : `até ${metres(most)} em ${hoursOf(p)} h`}</small>}</span>
-        <em>{levelOf(p, now)}{isFresh(p, now) && speed !== null && Math.abs(speed) >= 1.5 && <i>{speed > 0 ? "↑" : "↓"}</i>}</em>
+        <em>{levelOf(p, now)}{isFresh(p, now) && speed !== null && speed >= 1.5 && <Icon name="up" />}</em>
       </button>
     );
   };
   return (
     <aside className="rail">
-      <div className="brand"><Drop grade="none" part={0.55} /><p><b>Enchentes RS</b><span>Rios do Rio Grande do Sul</span></p></div>
-      <nav aria-label="Telas">{(Object.keys(VIEWS) as View[]).map((v) => <button key={v} type="button" aria-current={view === v ? "page" : undefined} onClick={() => onOpen(v)}><Icon name={v as IconName} />{VIEWS[v]}{v === "now" && calling.length > 0 && <i className={grades[calling[0].slug]}>{calling.length}</i>}</button>)}</nav>
+      <p className="brand">Enchentes <span>RS</span></p>
+      <nav aria-label="Telas">{(Object.keys(VIEWS) as View[]).map((v) => <button key={v} type="button" aria-current={view === v ? "page" : undefined} onClick={() => onOpen(v)}>{VIEWS[v]}{v === "now" && warned.length > 0 && <i className={GRADES.find((g) => warned.includes(g))}>{warned.length}</i>}</button>)}</nav>
       <section className="list" aria-label="Lugares" ref={list}>
         <Scroll>
           {LISTS[view] && <p className="ask">{LISTS[view]}</p>}

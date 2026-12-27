@@ -3,6 +3,7 @@
 import { count, dateOf, dayOf, hourOf, metres, momentOf, span } from "@/lib/format";
 import { isRelief, stepAt } from "@/lib/risk";
 import type { Film, Flood, Place } from "@/lib/types";
+import { curve, River } from "./chart";
 import { Ruler } from "./Ruler";
 import { Fact, Scroll, useSize } from "./ui";
 
@@ -39,8 +40,8 @@ export function Record({ place, chosen, hasFilm, onChoose }: { place: Place; cho
 export function PastChart({ film, place, at, title, onAt }: { film: Film; place: Place; /** With none the whole flood is drawn. */ at: number | null; title: string; onAt: (i: number) => void }) {
   const [box, { width, height, unit }] = useSize<HTMLDivElement>(), start = startOf(film), h = film.came.map((came, i) => ({ at: start + i * HOUR, came, middle: film.middle[i], high: film.high[i] })), end = h.at(-1)!.at;
   const all = h.flatMap((p) => [p.came, p.high]).filter((v) => v !== null), low = Math.max(0, Math.min(...all) - 40), high = Math.max(...all, place.flood) + 80;
-  const pad = { l: 46 * unit, r: 14 * unit, t: 14 * unit, b: 22 * unit }, x = (t: number) => pad.l + ((t - start) / (end - start)) * (width - pad.l - pad.r), y = (v: number) => pad.t + (1 - (v - low) / (high - low)) * (height - pad.t - pad.b);
-  const line = (key: "came" | "middle", to = h.length) => { let on = false; return h.slice(0, to).map((p) => { const v = p[key]; if (v === null) { on = false; return ""; } const s = `${on ? "L" : "M"}${x(p.at).toFixed(1)} ${y(v).toFixed(1)}`; on = true; return s; }).join(""); };
+  const pad = { l: 52 * unit, r: 16 * unit, t: 16 * unit, b: 24 * unit }, x = (t: number) => pad.l + ((t - start) / (end - start)) * (width - pad.l - pad.r), y = (v: number) => pad.t + (1 - (v - low) / (high - low)) * (height - pad.t - pad.b);
+  const dots = (key: "came" | "middle" | "high", to = h.length) => h.slice(0, to).flatMap((p, i) => (p[key] === null ? [] : [{ x: x(p.at), y: y(p[key]!), gap: i > 0 && h[i - 1][key] === null }]));
   const both = h.filter((p) => p.high !== null && p.middle !== null), fan = both.length ? `${both.map((p, i) => `${i ? "L" : "M"}${x(p.at).toFixed(1)} ${y(Math.max(p.high!, p.middle!)).toFixed(1)}`).join("")}${[...both].reverse().map((p) => `L${x(p.at).toFixed(1)} ${y(p.middle!).toFixed(1)}`).join("")}Z` : "";
   const step = [50, 100, 200, 500].find((s) => (high - low) / s <= Math.max(2, height / (40 * unit))) ?? 1000, ticks = Array.from({ length: Math.floor(high / step) - Math.ceil(low / step) + 1 }, (_, i) => (Math.ceil(low / step) + i) * step);
   const days = h.filter((p) => new Date(p.at - 3 * HOUR).getUTCHours() === 0).map((p) => p.at);
@@ -49,11 +50,12 @@ export function PastChart({ film, place, at, title, onAt }: { film: Film; place:
     <div ref={box} className="flow past" onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); go(e); }} onPointerMove={(e) => { if (e.buttons) go(e); }}>
       {width > 0 && height > 40 && (
         <svg width={width} height={height} role="img" aria-label={`Enchente de ${title} em ${place.name}: rio medido e previsão de 12 horas antes`}>
-          {ticks.map((t) => <g key={t} className="grid"><line x1={pad.l} x2={width - pad.r} y1={y(t)} y2={y(t)} /><text x={pad.l - 8 * unit} y={y(t)} dy="0.35em" textAnchor="end">{metres(t, false)}</text></g>)}
-          {days.map((d) => <g key={d} className="grid"><line x1={x(d)} x2={x(d)} y1={pad.t} y2={height - pad.b} /><text x={x(d) + 6 * unit} y={height - 7 * unit}>{dayOf(d)}</text></g>)}
-          <g className="limit flood"><line x1={pad.l} x2={width - pad.r} y1={y(place.flood)} y2={y(place.flood)} /><text x={pad.l + 6 * unit} y={y(place.flood) - 5 * unit}>Inundação {metres(place.flood, false)}</text></g>
-          <path className="fan" d={fan} /><path className="told" d={line("middle")} strokeDasharray={`${4 * unit} ${4 * unit}`} />
-          <path className="ghost" d={line("came")} /><path className="came" d={line("came", at === null ? h.length : at + 1)} />
+          {ticks.map((t) => <g key={t} className="grid"><line x1={pad.l} x2={width - pad.r} y1={y(t)} y2={y(t)} /><text x={pad.l - 12 * unit} y={y(t)} dy="0.35em" textAnchor="end">{metres(t, false)}</text></g>)}
+          {days.map((d) => <g key={d} className="grid"><line x1={x(d)} x2={x(d)} y1={height - pad.b} y2={height - pad.b + 5 * unit} /><text x={x(d) + 6 * unit} y={height - 6 * unit}>{dayOf(d)}</text></g>)}
+          <path className="fan" d={fan} /><path className="ghost" d={curve(dots("came"))} />
+          {dots("came", at === null ? h.length : at + 1).length > 0 && <River dots={dots("came", at === null ? h.length : at + 1)} bottom={height - pad.b} width={width} flood={y(place.flood)} unit={unit} />}
+          <path className="told" d={curve(dots("middle"))} />
+          <g className="limit flood"><line x1={pad.l} x2={width - pad.r} y1={y(place.flood)} y2={y(place.flood)} /><text x={pad.l + 6 * unit} y={y(place.flood) - 6 * unit}>Inundação {metres(place.flood, false)}</text></g>
           {at !== null && <g className="cross"><line x1={x(h[at].at)} x2={x(h[at].at)} y1={pad.t} y2={height - pad.b} />{h[at].came !== null && <circle cx={x(h[at].at)} cy={y(h[at].came!)} r={4.5 * unit} />}</g>}
         </svg>
       )}
