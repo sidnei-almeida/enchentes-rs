@@ -18,11 +18,11 @@ export const built = (cm: number | null, next: number | null = null): Expression
 export const WARM: Partial<Record<Grade, string>> = { flood: "#ff3244", alarm: "rgba(255, 50, 68, 0.55)", attention: "rgba(240, 145, 47, 0.6)" };
 /** The municipalities that have a warning, in its colour. */
 export const calling = (grade: Grade) => WARM[grade] ?? null;
-/** How strong each municipality is in what the whole state shows: from wine to the red of the brand. */
-export const heated = (n: number) => `rgb(${[[74, 255], [26, 50], [34, 68]].map(([a, b]) => Math.round(a + (b - a) * n)).join(", ")})`;
+/** How strong each municipality is in what the whole state shows: the same red all over, as clear as the ground lets it be, and the border tells the most. */
+export const heated = (n: number) => `rgba(255, 50, 68, ${(0.2 + 0.8 * n).toFixed(2)})`;
 /** The colour of a municipality is a state of it: changing one does not make the map read all of them again. */
 const TINT = ["to-color", ["coalesce", ["feature-state", "c"], "rgba(0,0,0,0)"]] as unknown as ExpressionSpecification;
-export const HEATED = by(6, 0.62, 9, 0.4, UNDER, 0), CALLED = by(6, 0.1, 9, 0.08, UNDER, 0);
+export const HEATED = by(6, 0.22, 9, 0.16, UNDER, 0), CALLED = by(6, 0.1, 9, 0.08, UNDER, 0);
 /** From far only what the water has reached is on the map; the rest comes close to the streets. */
 export const reachedOnly = (cm: number | null): ExpressionSpecification => ["step", ["zoom"], ["case", ["all", [">", ["get", "l"], 0], ["<=", ["get", "l"], cm ?? -1]], 1, 0], 14, 1] as ExpressionSpecification;
 export const service = (cm: number | null): ExpressionSpecification => ["concat", ["get", "k"], ["case", ["all", [">", ["get", "l"], 0], ["<=", ["get", "l"], cm ?? -1]], "1", "0"]];

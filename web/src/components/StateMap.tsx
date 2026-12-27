@@ -299,7 +299,7 @@ export function StateMap({ pins: every, gauges, now, water, heat, chosen, lit, o
         <button type="button" aria-label="Ver o estado todo" onClick={() => { onWhole(); if (map.current) goTo(map.current, null, gauges, picked, limits.current, null); }}><Icon name="whole" /></button>
       </div>
       <div className="keys" data-cover>
-        {heat && heat.of.length > 0 && <p>{heat.title}: {heat.low}<i className="depths" style={{ background: "linear-gradient(90deg, #4a1a22, #ff3244)" }} />{heat.high}</p>}
+        {heat && heat.of.length > 0 && <p>{heat.title}: {heat.low}<i className="depths heat" />{heat.high}</p>}
         {wet && <p><i className="water" />{told}{guess ? ", estimada pelo relevo" : ""}</p>}
         {next !== null && ran && <p><i className="coming" />{ranTold}</p>}
         {next === null && ran && <p><i className="sight" />{ranTold}</p>}
