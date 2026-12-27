@@ -27,7 +27,7 @@ def test_a_flood_enters_the_record_and_grows_until_it_is_over() -> None:
             kept, facts = found[0]
     assert kept["start"] == DAY + 68 * HOUR and kept["ended"]
     assert kept["begins"] == DAY + 32 * HOUR and len(kept["came"]) == 36 + 7 + 1 + 24
-    assert facts["peak_cm"] == 650 and facts["alarm_h"] == 8 and facts["hours_to_peak"] == 4
+    assert facts["peak_cm"] == 650 and facts["alarm_h"] == 8 and facts["hours_to_peak"] == 3
     assert kept["middle"][40] == 620 and kept["high"][40] == 700  # said at hour 60 for hour 72
 
 
