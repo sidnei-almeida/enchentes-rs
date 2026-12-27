@@ -6,7 +6,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.png">
-  <img src="docs/logo-light.png" alt="Enchentes RS" width="300">
+  <img src="docs/logo-light.png" alt="Flood Watch RS" width="300">
 </picture>
 
 <br>
@@ -14,8 +14,8 @@
 **Flood Watch RS: river levels, flood forecasts and what the water reaches in Rio Grande do Sul, Brazil, from open data.**
 
 [![Dashboard](https://img.shields.io/badge/dashboard-live-ff3244?style=flat-square&labelColor=0b0d0f)](https://flood-watch-rs.vercel.app)
-[![Forecast](https://img.shields.io/github/actions/workflow/status/sidnei-almeida/enchentes-rs/live.yml?branch=main&style=flat-square&label=forecast&labelColor=0b0d0f&color=ff3244)](https://github.com/sidnei-almeida/enchentes-rs/actions/workflows/live.yml)
-[![Tests](https://img.shields.io/github/actions/workflow/status/sidnei-almeida/enchentes-rs/tests.yml?branch=main&style=flat-square&label=tests&labelColor=0b0d0f&color=ff3244)](https://github.com/sidnei-almeida/enchentes-rs/actions/workflows/tests.yml)
+[![Forecast](https://img.shields.io/github/actions/workflow/status/sidnei-almeida/flood-watch-rs/live.yml?branch=main&style=flat-square&label=forecast&labelColor=0b0d0f&color=ff3244)](https://github.com/sidnei-almeida/flood-watch-rs/actions/workflows/live.yml)
+[![Tests](https://img.shields.io/github/actions/workflow/status/sidnei-almeida/flood-watch-rs/tests.yml?branch=main&style=flat-square&label=tests&labelColor=0b0d0f&color=ff3244)](https://github.com/sidnei-almeida/flood-watch-rs/actions/workflows/tests.yml)
 [![Python](https://img.shields.io/badge/python-3.12+-ff3244?style=flat-square&labelColor=0b0d0f)](pyproject.toml)
 [![Next.js](https://img.shields.io/badge/next.js-16-ff3244?style=flat-square&labelColor=0b0d0f)](web)
 [![License](https://img.shields.io/badge/license-MIT-ff3244?style=flat-square&labelColor=0b0d0f)](LICENSE)
@@ -26,7 +26,7 @@
 
 ---
 
-In September 2023 the Taquari rose more than six metres in three hours at Muçum, and its gauge stopped sending before the peak. In May 2024 the whole state went under. The readings of its rivers are public, but they say where the water is, not where it is going. Flood Watch RS, *Enchentes RS* on its Portuguese dashboard, answers the two questions that come next: **will this river flood, and what will it reach?**
+In September 2023 the Taquari rose more than six metres in three hours at Muçum, and its gauge stopped sending before the peak. In May 2024 the whole state went under. The readings of its rivers are public, but they say where the water is, not where it is going. Flood Watch RS answers the two questions that come next: **will this river flood, and what will it reach?**
 
 | 33 | 48 hours | 256 of 274 | 25 hours |
 |:---:|:---:|:---:|:---:|
@@ -127,7 +127,7 @@ flowchart LR
 ```
 
 - **Each river has its own.** A mountain river that rises six metres in an afternoon and a slow one that takes three days to fill up are not the same problem, and are not forecast the same way.
-- **Forecasts are never rewritten.** Each one is [committed](https://github.com/sidnei-almeida/enchentes-rs/tree/live) before the river answers, so it can be judged later.
+- **Forecasts are never rewritten.** Each one is [committed](https://github.com/sidnei-almeida/flood-watch-rs/tree/live) before the river answers, so it can be judged later.
 - **New floods add themselves.** When a river passes its flood level, the flood enters the record with its own hour-by-hour film.
 - **Only counts are published.** The dashboard tells how many homes the water may reach, never which ones.
 - **Nothing is paid for.** GitHub Actions, Neon and Vercel, all on their free plans.

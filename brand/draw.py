@@ -23,12 +23,21 @@ LETTERS = {
     "E": ["11111", "10000", "10000", "11110", "10000", "10000", "11111"], "N": ["10001", "10001", "11001", "10101", "10011", "10001", "10001"], "C": ["01110", "10001", "10000", "10000", "10000", "10001", "01110"],
     "H": ["10001", "10001", "10001", "11111", "10001", "10001", "10001"], "T": ["11111", "00100", "00100", "00100", "00100", "00100", "00100"], "S": ["01110", "10001", "10000", "01110", "00001", "10001", "01110"],
     "R": ["11110", "10001", "10001", "11110", "10100", "10010", "10001"],
+    "F": ["11111", "10000", "10000", "11110", "10000", "10000", "10000"],
+    "L": ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
+    "O": ["01110", "10001", "10001", "10001", "10001", "10001", "01110"],
+    "D": ["11110", "10001", "10001", "10001", "10001", "10001", "11110"],
+    "W": ["10001", "10001", "10001", "10101", "10101", "11011", "10001"],
+    "A": ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
 }
 
 
 def dots(word: str, left: float, step: float, radius: float) -> tuple[str, float]:
     out = []
     for letter in word:
+        if letter == " ":
+            left += 3 * step
+            continue
         for y, row in enumerate(LETTERS[letter]):
             out += [f'<circle cx="{left + x * step + radius:g}" cy="{y * step + radius:g}" r="{radius:g}"/>' for x, on in enumerate(row) if on == "1"]
         left += 6 * step
@@ -47,7 +56,7 @@ def solid(word: str, left: float, top: float, step: float) -> tuple[str, float]:
 
 
 def svg(wide: float, tall: float, body: str, x: float = 0, y: float = 0) -> str:
-    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x:g} {y:g} {wide:g} {tall:g}" role="img" aria-label="Enchentes RS">{body}</svg>\n'
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x:g} {y:g} {wide:g} {tall:g}" role="img" aria-label="Flood Watch RS">{body}</svg>\n'
 
 
 def mark(left: float, top: float, tall: float, ink: str) -> str:
@@ -138,10 +147,10 @@ def squares() -> None:
 def main() -> None:
     squares()
     for name, ink in (("", INK), ("-light", GROUND)):
-        word, end = dots("ENCHENTES", 0, 10, 5.4)
+        word, end = dots("FLOOD WATCH", 0, 10, 5.4)
         last, close = dots("RS", end + 14, 10, 5.4)
         (HERE / f"name{name}.svg").write_text(svg(close + 30, 116, f'<g fill="{ink}">{word}</g><g fill="{RED}">{last}<circle cx="{close + 4:g}" cy="-6" r="9"/></g>', -10, -28))
-        line, wide = solid("ENCHENTES RS", 40, 8.35, 1.9)
+        line, wide = solid("FLOOD WATCH RS", 40, 8.35, 1.9)
         (HERE / f"lockup{name}.svg").write_text(svg(wide + 4, 32, mark(2, 3, 24, ink) + f'<path d="{line}" fill="{ink}" fill-rule="evenodd"/>', 0, -1))
     (HERE / "mark.svg").write_text(svg(24, 18, mark(1.5, 1, 16, INK)))
     (HERE / "mark-light.svg").write_text(svg(24, 18, mark(1.5, 1, 16, GROUND)))
@@ -150,7 +159,7 @@ def main() -> None:
     (WEB / "src/app/icon.svg").write_text(icon)
     e = emblem()
     (HERE / "emblem.svg").write_text(svg(424, math.ceil(e["tall"]) + 24, picture(e), -12, -12))
-    letters, wide = solid("ENCHENTES RS", 0, 0, 1)
+    letters, wide = solid("FLOOD WATCH RS", 0, 0, 1)
     (WEB / "src/lib/emblem.json").write_text(json.dumps({**emblem(True), "name": letters, "wide": round(wide, 2)}, separators=(",", ":")) + "\n")
     for old in ("wordmark.svg", "wordmark-light.svg", "wordmark.png", "wordmark-light.png"):
         (HERE / old).unlink(missing_ok=True)

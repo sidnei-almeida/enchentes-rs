@@ -1,5 +1,5 @@
 [project]
-name = "enchentes-rs"
+name = "flood-watch-rs"
 version = "0.1.0"
 description = "River levels, flood forecasts and what the water reaches in Rio Grande do Sul, Brazil, from open data."
 requires-python = ">=3.12"

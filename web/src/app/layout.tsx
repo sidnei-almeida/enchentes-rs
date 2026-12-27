@@ -7,7 +7,7 @@ const text = Inter({ subsets: ["latin", "latin-ext"], variable: "--font" });
 /** Numbers and short labels: what comes from an instrument. */
 const mono = IBM_Plex_Mono({ subsets: ["latin", "latin-ext"], weight: ["300", "400", "500"], variable: "--mono" });
 
-const title = "Enchentes RS", description = "Nível dos rios do Rio Grande do Sul, previsão de até 48 horas e o que a água alcança em cada cidade. Não substitui a Defesa Civil.";
+const title = "Flood Watch RS", description = "Nível dos rios do Rio Grande do Sul, previsão de até 48 horas e o que a água alcança em cada cidade. Não substitui a Defesa Civil.";
 export const metadata: Metadata = {
   metadataBase: new URL("https://flood-watch-rs.vercel.app"),
   title,
