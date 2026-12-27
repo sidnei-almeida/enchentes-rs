@@ -20,6 +20,7 @@ from pipeline.store import PLACES
 from pipeline.streets import MAIN, lines
 
 OUT = Path("web/public/map")
+LEVELS = ROOT / "levels"  # the outlines from which pipeline/depth.py makes the picture of each place; the screen gets those of the picture
 GREAT = ("Rio Taquari", "Rio das Antas", "Rio Caí", "Rio Uruguai", "Rio Jacuí", "Rio Ibicuí", "Rio dos Sinos", "Rio Pelotas")
 SAME = {"Río Uruguay": "Rio Uruguai", "Rio Uruguai / Río Uruguay": "Rio Uruguai", "Río Uruguay / Rio Uruguai": "Rio Uruguai", "Río Cuareim / Rio Quaraí": "Rio Quaraí", "Rio Icamaquá": "Rio Icamaquã"}
 FINE, LEAST = 0.00003, 2e-9  # three metres, and about twenty square metres
@@ -29,12 +30,42 @@ BEDS = [ROOT / "agua" / name for name in ("leitos.json", "agua.json", "nova.json
 ASIDE, UPDOWN = 0.1, 0.07  # a wide screen shows more land around than the box of a town
 
 
-def write(path: Path, features: list[tuple[object, dict]], digits: int = 5) -> None:
+def packed(one: dict, grid: float) -> list:
+    """A shape as whole numbers, each point as the step from the one before: a third of the size, and web/src/lib/packed.ts opens it."""
+    x = y = 0
+
+    def pack(part: list) -> list:
+        nonlocal x, y
+        if part and isinstance(part[0], (int, float)):
+            part = [part]
+        if not isinstance(part[0][0], (int, float)):
+            return [pack(p) for p in part]
+        out = []
+        for lon, lat in part[:-1] if one["type"].endswith("Polygon") else part:
+            east, north = round(lon / grid), round(lat / grid)
+            out += [east - x, north - y]
+            x, y = east, north
+        return out
+
+    return pack(one["coordinates"])
+
+
+def write(path: Path, features: list[tuple[object, dict]], digits: int = 5, small: bool = False) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     grid = 10.0**-digits
     rows = [{"type": "Feature", "properties": facts, "geometry": mapping(small)} for one, facts in features if not (small := shapely.set_precision(one, grid)).is_empty]
+    if small:
+        path.write_text(json.dumps({"grid": digits, "packed": [[row["properties"], row["geometry"]["type"], packed(row["geometry"], grid)] for row in rows]}, separators=(",", ":"), ensure_ascii=False))
+        return
     text = json.dumps({"type": "FeatureCollection", "features": rows}, separators=(",", ":"), ensure_ascii=False)
     path.write_text(json.dumps(json.loads(text, parse_float=lambda x: round(float(x), digits)), separators=(",", ":"), ensure_ascii=False))
+
+
+def houses(path: Path, built: np.ndarray, level: np.ndarray) -> None:
+    """Buildings of one level travel together. A roof has few corners seen from here: a metre more or less is not visible."""
+    built = [shapely.Polygon(b.exterior) for b in shapely.simplify(built, 0.000008)]
+    rows = [[{"l": int(cm)}, "MultiPolygon", packed(shapely.geometry.mapping(shapely.MultiPolygon([b for b, one in zip(built, level) if one == cm])), 1e-5)] for cm in np.unique(level)]
+    path.write_text(json.dumps({"grid": 5, "packed": rows}, separators=(",", ":")))
 
 
 def land(path: Path) -> object:
@@ -77,8 +108,9 @@ def place(name: str) -> str:
     ways = {}
     for way in lines(box).iter_rows(named=True):
         ways.setdefault((way["name"] or "", "main" if way["kind"] in MAIN else "mid" if way["kind"] == "tertiary" else "small", way["bridge"]), []).append(way["shape"])
-    write(OUT / slug / "streets.json", [(shapely.line_merge(shapely.union_all(shapely.simplify(shapes, FINE))), {"n": n, "k": k} | ({"b": 1} if b else {})) for (n, k, b), shapes in ways.items()])
-    write(OUT / slug / "2024.json", [(smooth(shapely.intersection(shapely.union_all(flooded(box)), frame)), {})])
+    write(OUT / slug / "streets.json", [(shapely.line_merge(shapely.union_all(shapely.simplify(shapes, FINE))), {"n": n, "k": k} | ({"b": 1} if b else {})) for (n, k, b), shapes in ways.items()], small=True)
+    seen = smooth(shapely.intersection(shapely.union_all(flooded(box)), frame))
+    write(OUT / slug / "2024.json", [(seen, {}), (shapely.boundary(seen), {"l": "shore"})], small=True)
     if folder:
         below, levels = shapely.Polygon(), {}
         for path in sorted((ROOT / "manchas" / folder).glob("*.json"), key=lambda p: int(p.stem)):
@@ -87,7 +119,7 @@ def place(name: str) -> str:
         for level, one in levels.items():
             small = tidy(one)
             line = shapely.boundary(small)
-            write(OUT / slug / f"{level}.json", [(small, {}), (shapely.line_merge(shapely.difference(line, end)), {"l": "shore"}), (shapely.line_merge(shapely.intersection(line, end)), {"l": "end"})])
+            write(LEVELS / slug / f"{level}.json", [(small, {}), (shapely.line_merge(shapely.difference(line, end)), {"l": "shore"}), (shapely.line_merge(shapely.intersection(line, end)), {"l": "end"})])
     return f"{slug}: " + ", ".join(f"{p.stem} {p.stat().st_size // 1000}" for p in sorted((OUT / slug).glob("*.json"))) + " kB"
 
 
@@ -118,7 +150,7 @@ def beds() -> str:
     for e in found:
         if (kind := e.get("tags", {}).get("highway")) and e["type"] == "way":
             ways.setdefault((e["tags"].get("name", ""), "main" if kind in MAIN else "mid" if kind == "tertiary" else "small"), []).append(shapely.LineString(spots(e["geometry"])))
-    write(OUT / "nova-palmira/streets.json", [(shapely.line_merge(shapely.union_all(shapely.simplify(shapes, FINE))), {"n": n, "k": k}) for (n, k), shapes in ways.items()])
+    write(OUT / "nova-palmira/streets.json", [(shapely.line_merge(shapely.union_all(shapely.simplify(shapes, FINE))), {"n": n, "k": k}) for (n, k), shapes in ways.items()], small=True)
     return f"beds: {(OUT / 'beds.json').stat().st_size // 1000} kB, streets of Nova Palmira {(OUT / 'nova-palmira/streets.json').stat().st_size // 1000} kB"
 
 

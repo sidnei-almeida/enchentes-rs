@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ago, metres, signed, speedOf } from "@/lib/format";
 import { addIcons, KINDS } from "@/lib/icons";
+import { unpacked } from "@/lib/packed";
 import { ALONG, built, calling, DEPTHS, CALLED, first, HEATED, heated, NOTHING, of, reachedOnly, service, STILL, STYLE } from "@/lib/mapStyle";
 import { drawnOf, GRADES, isRelief, isSpeaking, isWalled, NAMES, rareOf, waterAt, type Grade } from "@/lib/risk";
 import type { Gauge, Place } from "@/lib/types";
@@ -23,7 +24,7 @@ const HOT: Grade[] = ["flood", "alarm", "attention"];
 /** Files are asked once. A level that is not there yet never clears the one on screen. */
 const kept = new Map<string, Promise<GeoJSON.FeatureCollection>>();
 const file = (path: string) => {
-  if (!kept.has(path)) kept.set(path, fetch(`/map/${path}.json`).then((r) => { if (!r.ok) throw new Error(path); return r.json(); }).catch((e) => { kept.delete(path); throw e; }));
+  if (!kept.has(path)) kept.set(path, fetch(`/map/${path}.json`).then((r) => { if (!r.ok) throw new Error(path); return r.json(); }).then(unpacked).catch((e) => { kept.delete(path); throw e; }));
   return kept.get(path)!;
 };
 

@@ -35,7 +35,7 @@ from shapely.geometry import shape
 from pipeline import radar
 from pipeline.around import BEYOND, NAMED, SPOTS, box_of, elements, water_of, wide_box_of
 from pipeline.risk import ROOT, TOWNS, flooded
-from pipeline.shapes import FINE, METRE, OUT, land, smooth, tidy, write
+from pipeline.shapes import FINE, LEVELS, METRE, OUT, houses, land, smooth, tidy, write
 from pipeline.store import PLACES
 from pipeline.streets import MAIN, STREETS
 
@@ -211,14 +211,13 @@ def place(slug: str) -> tuple[str, dict]:
         fine = np.minimum(finer(level), np.kron(way, np.ones((FINER, FINER), "float32")))
     wide = np.kron(river, np.ones((FINER, FINER), bool))
     below, shapes = shapely.Polygon(), {}
-    for old in folder.glob("*.json"):
-        if old.stem.isdigit():
-            old.unlink()
+    for old in (LEVELS / slug).glob("*.json"):
+        old.unlink()
     for cm in levels(slug):
         wet = wetted(fine, bare, cm, wide)
         found = shapely.make_valid(shapely.union_all([shape(g) for g, v in features.shapes(wet.astype("uint8"), mask=wet, transform=small) if v]))
         shapes[cm] = below = tidy(shapely.union(smooth(found, 14 * METRE), below))
-        write(folder / f"{cm}.json", [(shapely.simplify(below, 6 * METRE), {"g": 1})])
+        write(LEVELS / slug / f"{cm}.json", [(shapely.simplify(below, 6 * METRE), {"g": 1})])
     trees = {cm: shapely.STRtree(shapely.get_parts(one)) for cm, one in shapes.items()}
 
     def first(things: np.ndarray) -> np.ndarray:
@@ -232,9 +231,7 @@ def place(slug: str) -> tuple[str, dict]:
     wet = first(np.where(shapely.area(built) > LARGE, shapely.centroid(built), built))
     # A roof has few corners seen from here: half a metre more or less is not visible, and the file is a phone's to carry.
     built = shapely.simplify(built, 0.000008)
-    corners = lambda b: [[[round(x, 5), round(y, 5)] for x, y in b.exterior.coords]]
-    groups = [{"type": "Feature", "properties": {"l": int(cm)}, "geometry": {"type": "MultiPolygon", "coordinates": [corners(b) for b in built[wet == cm]]}} for cm in np.unique(wet)]
-    (folder / "built.json").write_text(json.dumps({"type": "FeatureCollection", "features": groups}, separators=(",", ":")))
+    houses(folder / "built.json", built, wet)
     ways, spots = {}, []
     for e in elements(slug):
         tags = e.get("tags", {})
@@ -243,13 +240,11 @@ def place(slug: str) -> tuple[str, dict]:
         elif tags.get("amenity") in SERVICES and tags.get("name"):
             b = e.get("bounds")
             spots.append((shapely.Point((b["minlon"] + b["maxlon"]) / 2, (b["minlat"] + b["maxlat"]) / 2) if b else shapely.Point(e["lon"], e["lat"]), {"n": tags["name"], "k": SERVICES[tags["amenity"]]}))
-    write(folder / "streets.json", [(shapely.line_merge(shapely.union_all(shapely.simplify(lines, FINE))), {"n": n, "k": k}) for (n, k), lines in ways.items()])
+    write(folder / "streets.json", [(shapely.line_merge(shapely.union_all(shapely.simplify(lines, FINE))), {"n": n, "k": k}) for (n, k), lines in ways.items()], small=True)
     marks = first(shapely.buffer([s for s, _ in spots], 15 * METRE)) if spots else np.zeros(0, int)
     write(folder / "services.json", [(s, facts | {"l": int(cm)}) for (s, facts), cm in zip(spots, marks)])
-    of = lambda kind, cm: sum(1 for (_, f), m in zip(spots, marks) if f["k"] == kind and 0 < m <= cm)
-    steps = [[cm, int(((wet > 0) & (wet <= cm)).sum()), of("school", cm), of("health", cm)] for cm in shapes]
-    print(f"{slug}: {len(shapes)} levels, buildings {' '.join(f'{s[0]}:{s[1]}' for s in steps)}, {sum(p.stat().st_size for p in folder.glob('*.json')) // 1000} kB", flush=True)
-    return slug, {"from": slug, "levels": list(shapes), "guess": True, "steps": steps, "seen": floods_seen(slug), "may": slug in EAST}
+    print(f"{slug}: {len(shapes)} levels, {int((wet > 0).sum())} buildings reached, {sum(p.stat().st_size for p in folder.glob('*.json')) // 1000} kB", flush=True)
+    return slug, {"from": slug, "levels": list(shapes), "guess": True, "seen": floods_seen(slug), "may": slug in EAST}
 
 
 def floods_seen(slug: str) -> int:
@@ -279,7 +274,7 @@ def limits() -> None:
         lit = shapely.simplify(shapely.union_all([shapely.Polygon(p.exterior) for p in shapely.get_parts(lit)]), 15 * METRE)
         rivers = [shapely.LineString([(p["lon"], p["lat"]) for p in e["geometry"]]) for e in elements(slug) if e["type"] == "way" and e.get("tags", {}).get("waterway") == "river" and len(e["geometry"]) > 1]
         shore = shapely.union_all([shapely.buffer(r, 0.0028) for r in rivers] + [shapely.buffer(shapely.make_valid(w), 0.0006) for w in water])
-        write(OUT / slug / "lit.json", [(lit, {"l": "lit"}), (shapely.difference(shapely.simplify(whole, 8 * METRE).boundary, shore), {"l": "edge"})])
+        write(OUT / slug / "lit.json", [(lit, {"l": "lit"}), (shapely.difference(shapely.simplify(whole, 8 * METRE).boundary, shore), {"l": "edge"})], small=True)
     write(OUT / "limits.json", rows)
     print(f"limits: {(OUT / 'limits.json').stat().st_size // 1000} kB")
 

@@ -75,7 +75,7 @@ export const seenOf = (p: Place) => ({ radar: drawnOf(p)?.seen ?? 0, may: drawnO
 /** The file with the water at a level: the next one drawn above it, because showing too little would be the dangerous mistake. */
 export function waterAt(p: Place, cm: number): string | null {
   const d = drawnOf(p);
-  return !d || cm < d.levels[0] ? null : `${d.from}/${d.levels.find((l) => l >= cm) ?? d.levels.at(-1)}`;
+  return !d || cm < d.levels[0] ? null : `${p.slug}/${d.levels.find((l) => l >= cm) ?? d.levels.at(-1)}`;
 }
 /** Average cm per hour over the last three hours. */
 export function speedFrom(hours: Hour[]): number | null {

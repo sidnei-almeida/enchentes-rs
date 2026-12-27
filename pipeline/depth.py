@@ -4,29 +4,31 @@ Red is the level of the river that first wets each spot, read between the outlin
 and be darker where it is deeper: 0 is the river itself, 250 the last outline and more is dry. Green and blue are where the water goes there
 and how fast, from the direction of the rivers (OpenStreetMap draws them downstream). A smaller grey picture, arrive.webp, says when the water
 gets to each spot, from where the river comes in: along the bed first, then out over the low land. The numbers that go with them are in
-web/src/lib/depth.json. The bed has a picture of its own, bed.webp, finer than one spot, so that its banks are never steps.
+web/src/lib/depth.json, and the shore at each level, drawn from the same picture, goes to web/public/map/<slug>/<level>.json. The bed has a picture of its own, bed.webp, finer than one spot, so that its banks are never steps.
 Run after the outlines: python -m pipeline.depth [a place ...]
 """
 import json
 import sys
 from concurrent.futures import ProcessPoolExecutor
+from itertools import pairwise
 from multiprocessing import get_context
 from pathlib import Path
 
+import contourpy
 import numpy as np
 import shapely
 from PIL import Image
 from rasterio import features
 from rasterio.transform import from_bounds
 from rasterio.warp import Resampling, reproject
-from scipy.ndimage import binary_dilation, distance_transform_edt, gaussian_filter, label
+from scipy.ndimage import binary_dilation, convolve1d, distance_transform_edt, gaussian_filter, label
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import dijkstra
 from shapely.geometry import shape
 
 from pipeline.around import SPOTS, elements, water_of, wide_box_of
 from pipeline.plain import buildings, reached
-from pipeline.shapes import OUT
+from pipeline.shapes import LEVELS, OUT, write
 from pipeline.store import PLACES
 
 FACTS = Path("web/src/lib/depth.json")
@@ -90,7 +92,7 @@ def place(slug: str, source: str, levels: list[int]) -> tuple[str, dict]:
     base, top = levels[0] - UNDER, levels[-1]
     level, below, low = np.full(size, np.nan, "float32"), bed, base
     for cm in levels:
-        wet = paint(parts(OUT / source / f"{cm}.json")) | below
+        wet = paint(parts(LEVELS / source / f"{cm}.json")) | below
         ring = wet & ~below
         if ring.any():
             near, far = distance_transform_edt(~below), distance_transform_edt(wet)
@@ -133,8 +135,28 @@ def place(slug: str, source: str, levels: list[int]) -> tuple[str, dict]:
     path = OUT / slug / "depth.webp"
     Image.fromarray(picture).save(path, lossless=True, quality=70, method=4)
     Image.fromarray(arrival(np.round(red), [one for one, weight in lines if weight == 1], frame, inside).astype("uint8")).save(OUT / slug / "arrive.webp", quality=95, method=6)
+    shores(slug, picture[..., 0], frame, base, levels)
     print(f"{slug}: {size[1]} x {size[0]}, {metres:.0f} m a spot, {path.stat().st_size // 1000} kB", flush=True)
     return slug, {"box": [round(v, 5) for v in box], "base": base, "top": top, "size": [size[1], size[0]], "metres": round(metres, 2)}
+
+
+def shores(slug: str, red: np.ndarray, frame, base: int, levels: list[int]) -> None:
+    """The edge of the water at each level, on the same smooth surface that the screen fills, and never along the edge of the picture."""
+    for old in (OUT / slug).glob("*.json"):
+        if old.stem.isdigit() and old.stem != "2024":
+            old.unlink()
+    soft = np.array([1, 4, 1]) / 6
+    land = convolve1d(convolve1d(red.astype("float32"), soft, 0, mode="nearest"), soft, 1, mode="nearest")
+    rows, cols = red.shape
+    lines = contourpy.contour_generator(frame.c + (np.arange(cols) + 0.5) * frame.a, frame.f + (np.arange(rows) + 0.5) * frame.e, land, fill_type="OuterOffset")
+    room = shapely.box(frame.c + cols * frame.a * 0.015, frame.f + rows * frame.e * 0.985, frame.c + cols * frame.a * 0.985, frame.f + rows * frame.e * 0.015)
+    crumb = 8 * frame.a * -frame.e
+    for cm in levels:
+        found = [shapely.Polygon(p[o[0] : o[1]], [p[a:b] for a, b in pairwise(o[1:])]) for p, o in zip(*lines.filled(-1, 1.4 + (cm - base) / (levels[-1] - base) * 249))]
+        found = [shapely.Polygon(p.exterior, [h for h in p.interiors if shapely.Polygon(h).area > crumb]) for p in found if p.area > crumb]
+        whole = shapely.make_valid(shapely.simplify(shapely.intersection(shapely.make_valid(shapely.union_all(found)), room), 0.00003))
+        whole = shapely.union_all([p for p in shapely.get_parts(whole) if p.geom_type == "Polygon"])
+        write(OUT / slug / f"{cm}.json", [(whole, {}), (shapely.difference(whole.boundary, shapely.buffer(room.boundary, 0.00002)), {"l": "shore"})], small=True)
 
 
 def further(slug: str, level: np.ndarray, below: np.ndarray, bed: np.ndarray, levels: list[int], size: tuple, frame) -> tuple[np.ndarray, np.ndarray]:

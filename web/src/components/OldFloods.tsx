@@ -11,7 +11,7 @@ export type Old = { place: Place; flood: Flood };
 export const monthAt = (at: number) => { const d = new Date(at - 3 * HOUR); return d.getUTCFullYear() * 12 + d.getUTCMonth(); };
 const dayIn = (month: number) => Date.UTC(Math.floor(month / 12), month % 12, 15);
 export const monthName = (month: number) => { const text = LONG.format(dayIn(month)); return text[0].toUpperCase() + text.slice(1); };
-const shortName = (at: number) => SHORT.format(dayIn(monthAt(at))).replace(".", "").replace(" de ", " ");
+export const shortName = (at: number) => SHORT.format(dayIn(monthAt(at))).replace(".", "").replace(" de ", " ");
 /** Every flood of these places, the last one first. */
 export const oldOf = (places: Place[]): Old[] => places.flatMap((place) => place.floods.map((flood) => ({ place, flood }))).sort((a, b) => b.flood.top - a.flood.top);
 export const overBy = ({ place, flood }: Old) => flood.peak - place.flood;

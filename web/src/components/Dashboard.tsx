@@ -159,7 +159,7 @@ export function Dashboard({ first }: { first: State }) {
   return (
     <main className={`board ${view}`}>
       <Rail view={view} places={listed} grades={grades} filter={filter} now={now} made={Math.max(0, ...places.map((p) => p.forecast?.made ?? 0))} chosen={place} lit={lit} onOpen={open} onFilter={narrow} onChoose={pick} onLit={setLit} />
-      {view === "score" ? <Scores places={some} where={where} chosen={chosen} onChoose={(s) => { setChosen(s); open("now"); }} onLit={setLit} /> : (
+      {view === "score" ? <Scores places={some} where={where} chosen={asked} towns={towns} onChoose={(next) => setChosen(next === chosen ? null : next)} onFlood={(o) => { setView("past"); setDrawn(false); setMonth(null); watchOld(o); }} onLit={setLit} /> : (
         <section className="stage">
           <div className="scene">
           <StateMap pins={pins} gauges={view === "now" ? heard : NO_GAUGES} now={now} water={water} heat={whole.heat} chosen={slug} lit={lit} only={kept} near={filtered && month === null} warnings={view === "now"} onChoose={(next) => (next ? choose(next) : back())} onWhole={() => { choose(null); setMonth(null); setFilter(ALL); }} onLit={setLit} onDrawn={setDrawn} />

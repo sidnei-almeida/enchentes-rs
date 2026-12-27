@@ -62,7 +62,7 @@ export const STYLE: StyleSpecification = {
     // Where the study ended the water goes on, and where the terrain drew it the edge is not exact: neither gets a firm shore.
     { id: "end", type: "line", source: "flood", filter: ["==", ["get", "l"], "end"], paint: { "line-color": "#839aa3", "line-width": 1.4, "line-dasharray": [1, 3], "line-opacity": 0.7 } },
     { id: "guess", type: "line", source: "flood", filter: ["==", ["get", "g"], 1], paint: { "line-color": "#839aa3", "line-width": 1.2, "line-dasharray": [3, 2], "line-opacity": 0.8 } },
-    { id: "ran-edge", type: "line", source: "ran", filter: ["any", polygon, ["==", ["get", "l"], "shore"]] as never, paint: { "line-color": "#d9c48f", "line-width": 1.3, "line-opacity": 0.85 } },
+    { id: "ran-edge", type: "line", source: "ran", filter: ["==", ["get", "l"], "shore"], paint: { "line-color": "#d9c48f", "line-width": 1.3, "line-opacity": 0.85 } },
     // The chosen municipality stays in the light and the rest of the map goes dark.
     { id: "veil", type: "fill", source: "veil", filter: polygon, paint: { "fill-color": GROUND, "fill-opacity": by(7, 0.45, 10, 0.66), "fill-antialias": false } },
     { id: "called-edge", type: "line", source: "limits", maxzoom: 11.8, layout: { "line-join": "round" }, paint: { "line-color": calling([]), "line-width": by(6, 0.8, 11, 1.1), "line-opacity": by(10.5, 0.62, 11.8, 0) } },

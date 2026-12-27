@@ -19,7 +19,7 @@ from scipy.ndimage import gaussian_filter, label, minimum_filter, zoom
 from shapely.geometry import shape
 
 from pipeline.risk import REACH, ROOT, RURAL, TOWNS, at, flooded, ground, level_at
-from pipeline.shapes import METRE, OUT, smooth, tidy, write
+from pipeline.shapes import LEVELS, METRE, OUT, houses, smooth, tidy, write
 from pipeline.store import PLACES
 
 DRAWN = Path("web/src/lib/drawn.json")
@@ -81,26 +81,26 @@ def polygons(path: Path) -> object:
 
 def town(name: str, again: bool = True) -> tuple[str, dict]:
     slug, shared = SLUG[name], next((other for other, one in BESIDE.items() if one == name), None)
-    folder, box = OUT / slug, RURAL[2] if name == RURAL[0] else TOWNS[name][2]
+    folder, drawn, box = OUT / slug, LEVELS / slug, RURAL[2] if name == RURAL[0] else TOWNS[name][2]
     guess = name == RURAL[0] or TOWNS[name][5] is None
     if not again:
-        shapes = {int(p.stem): polygons(p) for p in folder.glob("*.json") if p.stem.isdigit() and p.stem != "2024"}
+        shapes = {int(p.stem): polygons(p) for p in drawn.glob("*.json")}
     elif guess:
         shapes = outlines(name)
         for cm, one in shapes.items():
-            write(folder / f"{cm}.json", [(one, {"g": 1}), (shapely.boundary(one), {"l": "guess"})])
+            write(drawn / f"{cm}.json", [(one, {"g": 1}), (shapely.boundary(one), {"l": "guess"})])
     else:
-        shapes = {int(p.stem): polygons(p) for p in folder.glob("*.json") if p.stem.isdigit() and p.stem != "2024"}
+        shapes = {int(p.stem): polygons(p) for p in drawn.glob("*.json")}
         if shared:
             bank, levels = beside(shared), outlines(shared)
             for cm in shapes:
                 more = shapely.difference(shapely.intersection(levels[min(levels, key=lambda k: (k < cm, abs(k - cm)))], bank), shapely.buffer(shapes[cm], 5 * METRE))
                 more = tidy(shapely.make_valid(more))
-                rows = [(shape(f["geometry"]), f["properties"]) for f in json.loads((folder / f"{cm}.json").read_text())["features"] if "g" not in f["properties"] and f["properties"].get("l") != "guess"]
+                rows = [(shape(f["geometry"]), f["properties"]) for f in json.loads((drawn / f"{cm}.json").read_text())["features"] if "g" not in f["properties"] and f["properties"].get("l") != "guess"]
                 # Where the estimate goes on from the study there is no end of the water to draw.
                 joined, edge = shapely.buffer(more, 60 * METRE), shapely.difference(shapely.boundary(more), shapely.buffer(shapes[cm], 30 * METRE))
                 rows = [(shapely.difference(g, joined) if facts.get("l") == "end" else g, facts) for g, facts in rows]
-                write(folder / f"{cm}.json", [*rows, (more, {"g": 1}), (edge, {"l": "guess"})])
+                write(drawn / f"{cm}.json", [*rows, (more, {"g": 1}), (edge, {"l": "guess"})])
                 shapes[cm] = shapely.union_all([shapes[cm], more])
     levels = sorted(shapes)
     trees = {cm: shapely.STRtree(shapely.get_parts(shapes[cm])) for cm in levels}
@@ -119,10 +119,7 @@ def town(name: str, again: bool = True) -> tuple[str, dict]:
     built = built[shapely.intersects(near, shapely.centroid(built))]
     # A long roof that the water only touches at a corner is not under water: the large ones wait until it gets to their middle.
     level = first(np.where(shapely.area(built) > LARGE, shapely.centroid(built), built))
-    # Buildings of one level travel together: the file is a third of the size.
-    corners = lambda b: [[[round(x, 6), round(y, 6)] for x, y in b.exterior.coords]]
-    groups = [{"type": "Feature", "properties": {"l": int(cm)}, "geometry": {"type": "MultiPolygon", "coordinates": [corners(b) for b in built[level == cm]]}} for cm in np.unique(level)]
-    (folder / "built.json").write_text(json.dumps({"type": "FeatureCollection", "features": groups}, separators=(",", ":")))
+    houses(folder / "built.json", built, level)
     spots = []
     for e in json.loads((ROOT / "lugares/lugares.json").read_text())["elements"]:
         lon, lat = (e["lon"], e["lat"]) if "lon" in e else (e["center"]["lon"], e["center"]["lat"])

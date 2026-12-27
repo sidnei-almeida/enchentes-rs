@@ -1,5 +1,6 @@
 "use client";
 
+import { proofOf, SAID } from "@/lib/proof";
 import { ago, count, decimal, metres, rate, span, speedOf } from "@/lib/format";
 import { alsoAt, drawnOf, gradeOf, homesAt, hoursOf, isFresh, isSpeaking, isRelief, isStudied, meansOf, mostOf, NAMES, seenOf, silence, stepAt } from "@/lib/risk";
 import type { Flood, Gauge, Place, Warning } from "@/lib/types";
@@ -25,17 +26,16 @@ function Reach({ place, levels }: { place: Place; levels: { title: string; cm: n
   );
 }
 
-const WARN: Exclude<Warning, "none">[] = ["alarm", "attention", "observation"];
 /** How each warning did here: a point for each flood, and the three numbers that say how much it can be trusted. */
 function Record({ place, only }: { place: Place; only?: Warning }) {
-  const own = WARN.filter((w) => place.scores[w]);
+  const own = SAID.filter((w) => place.scores[w]);
   if (!own.length) return <p className="hint">Os avisos daqui ainda não foram testados em enchentes passadas.</p>;
   return (
     <>
-      <div className="trust">{own.map((w) => { const s = place.scores[w]!; return (
+      <div className="trust">{own.map((w) => { const s = proofOf(place, w)!; return (
         <section key={w} className={`${w} ${only === w ? "on" : ""}`}>
           <h4>{NAMES[w]}<span className="points" aria-hidden>{Array.from({ length: s.floods }, (_, i) => <u key={i} className={i < s.warned ? "hit" : ""} />)}</span></h4>
-          <dl><div><dt>avisadas</dt><dd>{s.warned} de {s.floods}</dd></div><div><dt>antes</dt><dd>{count(s.median)} h</dd></div><div><dt>falsos por ano</dt><dd>{decimal(s.falsePerYear)}</dd></div></dl>
+          <dl><div><dt>avisadas</dt><dd>{s.warned} de {s.floods}</dd></div><div><dt>antes</dt><dd>{s.hours === null ? "sem conta" : `${count(s.hours)} h`}</dd></div><div><dt>falsos por ano</dt><dd>{decimal(s.falsePerYear)}</dd></div></dl>
         </section>
       ); })}</div>
       <p className="hint">Cada ponto é uma enchente. Cheio, foi avisada com 3 horas ou mais.</p>
