@@ -32,7 +32,7 @@ function Leads({ rows, order, chosen, onOrder, onChoose, onLit }: { rows: Row[];
         {rows.map(({ place, proof, tries }, i) => {
           const at = new Map<number, Try[]>(); for (const t of tries) if (t.hours !== null) at.set(t.hours, [...(at.get(t.hours) ?? []), t]);
           return (
-            <button key={place.slug} type="button" className="lead" aria-pressed={place.slug === chosen} aria-label={`${place.name}: ${proof.warned} de ${proof.floods} avisadas`} onClick={() => onChoose(place.slug)} onPointerEnter={() => onLit(place.slug)} onPointerLeave={() => onLit(null)}>
+            <button key={place.slug} type="button" className="lead" style={{ "--i": i } as React.CSSProperties} aria-pressed={place.slug === chosen} aria-label={`${place.name}: ${proof.warned} de ${proof.floods} avisadas`} onClick={() => onChoose(place.slug)} onPointerEnter={() => onLit(place.slug)} onPointerLeave={() => onLit(null)}>
               <span>{place.name}<small>{place.river}</small></span>
               {fine && tries.some((t) => t.hours !== null) ? <span className="run">{tries.map((t, k) => { const top = `${((k + 0.5) / tries.length) * 100}%`, end = x(t.hours!); return <span key={t.flood.start} className={t.good ? "" : "late"}><i style={{ top, width: end }} /><u style={{ top, left: end, "--n": 1 } as React.CSSProperties} />{total <= 64 && <small className={t.hours! > long * 0.8 ? "back" : ""} style={{ top, left: end }}>{shortName(t.flood.top)}</small>}</span>; })}</span> : <span className="run">
                 {proof.hours !== null && <i style={{ width: x(proof.hours) }} />}

@@ -34,7 +34,7 @@ export function Rail({ view, places, grades, filter, now, made, chosen, lit, onO
   return (
     <aside className="rail">
       <p className="brand"><Name /><small>Monitoramento de cheias</small></p>
-      <nav aria-label="Telas">{(Object.keys(VIEWS) as View[]).map((v) => <button key={v} type="button" aria-current={view === v ? "page" : undefined} onClick={() => onOpen(v)}><Icon name={v} /><span>{VIEWS[v]}</span>{v === "now" && warned.length > 0 && <i className={GRADES.find((g) => warned.includes(g))}>{warned.length}</i>}</button>)}</nav>
+      <nav aria-label="Telas" style={{ "--at": (Object.keys(VIEWS) as View[]).indexOf(view) } as React.CSSProperties}>{(Object.keys(VIEWS) as View[]).map((v) => <button key={v} type="button" aria-current={view === v ? "page" : undefined} onClick={() => onOpen(v)}><Icon name={v} /><span>{VIEWS[v]}</span>{v === "now" && warned.length > 0 && <i className={GRADES.find((g) => warned.includes(g))}>{warned.length}</i>}</button>)}</nav>
       <section className="states" aria-label="Filtrar por situação">
         <h2>Situação<button type="button" className={filter.basin || filter.grade ? "" : "off"} disabled={!filter.basin && !filter.grade} onClick={() => onFilter({ basin: null, grade: null })}>Limpar filtro</button></h2>
         {GRADES.map((g) => { const n = places.filter((p) => fits(p, grades, { ...filter, grade: g })).length, on = filter.grade === g; return <button key={g} type="button" className={`pick ${g} ${on ? "on" : ""}`} aria-pressed={on} disabled={!n && !on} onClick={() => onFilter({ ...filter, grade: on ? null : g })}><Sign grade={g} /><span>{NAMES[g]}</span><em>{n}</em><small className="tip">{MEANS[g]}</small></button>; })}

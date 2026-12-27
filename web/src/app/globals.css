@@ -25,7 +25,7 @@ h1, h2, h3 { font-weight: 500; line-height: 1.15; letter-spacing: -0.012em; } h1
 
 .rail { background: var(--panel); min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
 .brand { padding: 1.35rem 1.25rem 1.15rem; } .name { display: block; height: 1.5rem; width: auto; } .name .brackets { fill: none; stroke: var(--ink); stroke-width: 3; } .name circle { fill: var(--flood); } .name .letters { fill: var(--ink); } .brand small { display: block; margin: 0.6rem 0 0 0.1rem; font: 400 0.7rem/1 var(--mono); color: var(--dim); white-space: nowrap; }
-.rail nav { display: grid; padding-bottom: 0.8rem; border-bottom: 1px solid var(--line); } .rail nav button { position: relative; display: flex; align-items: center; gap: 0.8rem; height: 2.2rem; padding: 0 1.25rem; color: var(--dim); transition: color 0.2s, background 0.2s; } .rail nav button > span { flex: 1; } .rail nav button:is(:hover, [aria-current]) { color: var(--ink); } .rail nav button[aria-current] { background: var(--raised); font-weight: 500; } .rail nav button[aria-current]::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--flood); }
+.rail nav { display: grid; padding-bottom: 0.8rem; border-bottom: 1px solid var(--line); } .rail nav button { position: relative; display: flex; align-items: center; gap: 0.8rem; height: 2.2rem; padding: 0 1.25rem; color: var(--dim); transition: color 0.2s, background 0.2s; } .rail nav button > span { flex: 1; } .rail nav button:is(:hover, [aria-current]) { color: var(--ink); } .rail nav { position: relative; } .rail nav button[aria-current] { font-weight: 500; } .rail nav::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2.2rem; background: linear-gradient(90deg, var(--flood) 2px, var(--raised) 0); transform: translateY(calc(var(--at) * 100%)); transition: transform 0.42s cubic-bezier(0.22, 0.8, 0.24, 1); }
 .rail nav i { font: 500 0.9rem/1 var(--mono); color: var(--c); }
 /* What the panel is about: a situation, a river, a town. Everything is in sight, a river opens to show its towns. */
 .states { position: relative; padding: 0.95rem 0 0.75rem; border-bottom: 1px solid var(--line); } .rail h2 { display: flex; justify-content: space-between; font: 400 0.7rem/1.2 var(--mono); letter-spacing: 0.02em; text-transform: uppercase; color: var(--dim); padding: 0 1.25rem 0.45rem; } .rail h2 button { font: 400 0.76rem/1.1 var(--font); letter-spacing: 0; text-transform: none; color: var(--ink); transition: opacity 0.2s; } .rail h2 button.off { opacity: 0; }
@@ -139,7 +139,7 @@ dl { display: grid; gap: 0.95rem; } .fact dt { color: var(--dim); font-size: 0.8
 /* On a phone everything goes down in one page: the map, who is on it, the charts, and the filters at the end. */
 @media (max-width: 1100px), (orientation: portrait) {
   :root { font-size: 15px; } body { overflow-x: hidden; } .board { height: auto; display: flex; flex-direction: column; } .rail { display: contents; } .brand { order: 0; padding: 1.1rem 1rem 0.9rem; }
-  .rail nav { order: 1; display: flex; overflow-x: auto; padding: 0; scrollbar-width: none; } .rail nav button { gap: 0.4rem; height: auto; padding: 0.7rem 1rem; white-space: nowrap; } .rail nav button .icon { display: none; } .rail nav button[aria-current] { background: none; } .rail nav button[aria-current]::before { left: 1rem; right: 1rem; top: auto; bottom: 0; width: auto; height: 2px; }
+  .rail nav { order: 1; display: flex; overflow-x: auto; padding: 0; scrollbar-width: none; } .rail nav button { gap: 0.4rem; height: auto; padding: 0.7rem 1rem; white-space: nowrap; } .rail nav button .icon { display: none; } .rail nav::before { display: none; } .rail nav button[aria-current]::before { content: ""; position: absolute; background: var(--flood); left: 1rem; right: 1rem; top: auto; bottom: 0; width: auto; height: 2px; }
   .stage { order: 2; display: flex; flex-direction: column; } .states { order: 3; border-top: 1px solid var(--line); background: var(--panel); } .list { order: 4; flex: none; background: var(--panel); } .rail footer { order: 5; background: var(--panel); } .pick { height: 2.3rem; } .row { height: 2.2rem; } .pick:not(:disabled):hover .tip { display: none; }
   .scene { height: 68dvh; } .side { border: 0; border-top: 1px solid var(--line); } .side .scroll, .side .view { overflow: visible; } .strip { height: 17rem; padding: 1rem; } .past .strip { height: 27rem; }
   .cards.state { grid-template: none / minmax(0, 1fr); } .card { padding: 1.1rem 1rem 1.2rem; border-width: 0 0 1px; margin: 0; } .cards.state > .card:nth-last-child(2) { border-bottom: 1px solid var(--line); } .cards.town { grid-template-columns: 3.4rem minmax(0, 1fr); } .cards.town > .ruler { position: sticky; top: 0; grid-area: 1 / 1 / span 5; height: 36rem; } .cards.town > .card { grid-column: 2; border-left: 1px solid var(--line); } .cards.town > .card.wide { grid-column: 1 / -1; border-left: 0; }
@@ -153,3 +153,28 @@ dl { display: grid; gap: 0.95rem; } .fact dt { color: var(--dim); font-size: 0.8
   .cards.proof, .cards.proof-of { height: auto; grid-template: none / minmax(0, 1fr); } .cards:is(.proof, .proof-of) > .card:nth-child(n) { grid-area: auto; border-bottom: 1px solid var(--line); } .cards.proof-of .spans { max-height: 11rem; } .fine .lead-rows { max-height: none; } .fine .run small { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .ruler .water path, .wave { animation: none; } * { transition: none !important; } }
+
+/* Movement. What is new on the screen settles like water, once: the words rise a little, the threads and the lines run from their start, the big
+   number comes up from its own base and is never a false one on the way. The hairlines of the board stay still. See useFresh.ts. */
+@keyframes settle { from { opacity: 0; transform: translateY(0.4rem); } }
+@keyframes surface { from { transform: translateY(100%); clip-path: inset(0 -1rem 100% -1rem); } to { transform: none; clip-path: inset(-10% -1rem -10% -1rem); } }
+@keyframes run { from { clip-path: inset(-3rem 100% -3rem -1rem); } to { clip-path: inset(-3rem -1rem -3rem -1rem); } }
+@keyframes back { from { clip-path: inset(-3rem -1rem -3rem 100%); } to { clip-path: inset(-3rem -1rem -3rem -1rem); } }
+@keyframes grow { from { transform: scaleY(0); } }
+@media (prefers-reduced-motion: no-preference) {
+  .tip, .labels { animation: tell 0.16s ease-out; }
+  [data-fresh] { --ease: cubic-bezier(0.22, 0.8, 0.24, 1); }
+  [data-fresh] .card { --d: 0.04s; } [data-fresh] .card:nth-child(2) { --d: 0.09s; } [data-fresh] .card:nth-child(3) { --d: 0.14s; } [data-fresh] .card:nth-child(4) { --d: 0.19s; } [data-fresh] .card:nth-child(5) { --d: 0.24s; } [data-fresh] .card:nth-child(n + 6) { --d: 0.29s; }
+  [data-fresh] .card > *, [data-fresh="screen"] :is(.who > *, .strip h3, .smalls button) { animation: settle 0.5s var(--ease) var(--d, 0s) backwards; }
+  [data-fresh] .smalls button:nth-child(2) { --d: 0.05s; } [data-fresh] .smalls button:nth-child(3) { --d: 0.1s; } [data-fresh] .smalls button:nth-child(4) { --d: 0.15s; } [data-fresh] .smalls button:nth-child(5) { --d: 0.2s; } [data-fresh] .smalls button:nth-child(n + 6) { --d: 0.25s; }
+  [data-fresh] .fact.big dd { animation: surface 0.6s var(--ease) calc(var(--d, 0s) + 0.08s) backwards; }
+  [data-fresh] :is(.thread i, .moving .up i) { animation: run 0.75s var(--ease) calc(var(--d, 0s) + 0.12s) backwards; } [data-fresh] :is(.least .thread i, .moving .down i) { animation-name: back; }
+  /* First what was measured, then what is expected. The lines of a group go together: some are cut by a clip of their own. */
+  [data-fresh] svg :is(.river, .ghost) { animation: run 0.8s cubic-bezier(0.4, 0.1, 0.25, 1) 0.1s backwards; }
+  [data-fresh] svg :is(.told, .most, .fan, .likely) { animation: run 0.55s var(--ease) 0.75s backwards; }
+  [data-fresh] svg :is(.here, .here-text, .peak, .moment) { animation: tell 0.35s ease-out 0.85s backwards; }
+  [data-fresh="screen"] .ages i { transform-origin: bottom; animation: grow 0.6s var(--ease) 0.1s backwards; }
+  /* The warnings of each place come out of the flood, down the rivers. */
+  [data-fresh="screen"] .lead-rows .run { animation: run 0.7s var(--ease) calc(0.1s + var(--i) * 0.014s) backwards; }
+  [data-fresh] .years p { animation: run 0.8s var(--ease) 0.2s backwards; }
+}

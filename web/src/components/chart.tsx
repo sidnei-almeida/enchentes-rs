@@ -17,7 +17,7 @@ export const under = (dots: Dot[], bottom: number) => (dots.length ? `${curve(do
 export function Trace({ dots, bottom, width, flood, unit }: { dots: Dot[]; bottom: number; width: number; flood: number; unit: number }) {
   const id = useId(), top = Math.min(...dots.map((d) => d.y), bottom), body = under(dots, bottom), line = curve(dots), fade = (name: string, color: string, from: number) => <linearGradient id={`${id}${name}`} x1={0} x2={0} y1={top} y2={bottom} gradientUnits="userSpaceOnUse"><stop offset={0} stopColor={color} stopOpacity={from} /><stop offset={1} stopColor={color} stopOpacity={0} /></linearGradient>;
   return (
-    <g>
+    <g className="river">
       <defs>{fade("w", "#cfe0e8", 0.2)}{fade("r", "#ff3244", 0.42)}<clipPath id={`${id}o`}><rect x={-9} y={-99} width={width + 18} height={Math.max(0, flood + 99)} /></clipPath><clipPath id={`${id}u`}><rect x={-9} y={flood} width={width + 18} height={Math.max(0, bottom - flood + 9)} /></clipPath></defs>
       <path d={body} fill={`url(#${id}w)`} clipPath={`url(#${id}u)`} />{flood > top && <path d={body} fill={`url(#${id}r)`} clipPath={`url(#${id}o)`} />}
       <path className="came" d={line} strokeWidth={1.6 * unit} clipPath={`url(#${id}u)`} /><path className="came over" d={line} strokeWidth={1.6 * unit} clipPath={`url(#${id}o)`} />

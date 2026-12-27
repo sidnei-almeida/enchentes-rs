@@ -20,6 +20,7 @@ import { ClimbAll, hitsAt, RiseAll, RiseAllChart } from "./RiseAll";
 import { Scores } from "./Scores";
 import { Climb, Now, Rise } from "./Side";
 import type { Heat, Water } from "./StateMap";
+import { useFresh } from "./useFresh";
 
 const StateMap = dynamic(() => import("./StateMap").then((m) => m.StateMap), { ssr: false, loading: () => <div className="map" /> });
 /** Their levels are of now: the other views show other hours. */
@@ -155,9 +156,10 @@ export function Dashboard({ first }: { first: State }) {
   }, [back]);
 
   const towns = { all: listed, near: some, grades, now, onChoose: pick, onLit: setLit };
+  const board = useFresh([view, view === "score" ? "" : slug, filter.basin, filter.grade].join("|"), [asked?.slug, month, view === "past" && place ? flood?.start : ""].join("|"));
   const where = filter.basin ? BASINS[filter.basin] : null, list = some.map((p) => grades[p.slug]);
   return (
-    <main className={`board ${view}`}>
+    <main ref={board} className={`board ${view}`} data-fresh="screen">
       <Rail view={view} places={listed} grades={grades} filter={filter} now={now} made={Math.max(0, ...state.places.map((p) => p.forecast?.made ?? 0))} chosen={place} lit={lit} onOpen={open} onFilter={narrow} onChoose={pick} onLit={setLit} />
       {view === "score" ? <Scores places={some} where={where} chosen={asked} towns={towns} onChoose={(next) => setChosen(next === chosen ? null : next)} onFlood={(o) => { setView("past"); setDrawn(false); setMonth(null); watchOld(o); }} onLit={setLit} /> : (
         <section className="stage">
