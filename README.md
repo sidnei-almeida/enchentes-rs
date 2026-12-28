@@ -171,7 +171,7 @@ cd .. && uv sync --group risk && uv run --no-sync pytest   # the pipeline and it
 | [Geological Survey of Brazil (SGB)](https://www.sgb.gov.br) | Flood levels, official bulletins and flood studies |
 | IPH-UFRGS | Flood studies and the relief of the state |
 | National weather services | Open archives of weather forecasts |
-| Copernicus | Radar images and photos of past floods |
+| Copernicus | Radar images and photos of past floods, and the last radar pass over each place |
 | [EOxCloudless](https://cloudless.eox.at) by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2025), CC BY-NC-SA 4.0 | The satellite view of the map |
 | [IBGE](https://www.ibge.gov.br) | Borders, and the addresses of the 2022 census |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright), Microsoft and Google | Streets, services and buildings |

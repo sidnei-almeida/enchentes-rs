@@ -84,7 +84,7 @@ export function Now({ place, gauges, now, towns, radar, onRadar, onClose }: { pl
                 {place.rain24 !== null && <Fact label="Chuva em 24 h">{decimal(place.rain24)} mm</Fact>}
               </div>
             </dl>
-            {place.pass && <button type="button" className="sky" aria-pressed={radar} onClick={onRadar}><span>Radar do satélite, {dayOf(place.pass.at)} às {hourOf(place.pass.at)}</span><em>{seenBy(place.pass)}</em></button>}
+            {place.pass && <button type="button" className="sky" aria-pressed={radar} onClick={onRadar}><span>Radar do satélite, {dayOf(place.pass.at)} às {hourOf(place.pass.at)}</span><em>{seenBy(place.pass, place.flood)}</em></button>}
             {place.source === "PRESS" && <p className="hint">Nível de inundação publicado pela imprensa, sem documento oficial encontrado.</p>}
           </Card>
           <Card title={`Próximas ${hoursOf(place)} horas`} note={f ? `feita ${ago(now - f.made)}` : undefined}>

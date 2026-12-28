@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta
 
 import numpy as np
+import shapely
 
 from pipeline import passes
 
@@ -46,6 +47,13 @@ def test_wind_says_nothing_and_not_that_it_is_dry():
     assert told["wind"] and told["km2"] is None
 
 
+def test_rice_that_grew_is_not_wind():
+    grown, field = seen(3), seen(3)
+    field[10:70, 40:75] = -16  # a sheet of water in the weeks before, and green now
+    told, _ = passes.judge(place(), grown, [field] * 3, 90)
+    assert not told["wind"] and told["km2"] == 0
+
+
 def test_what_is_out_of_reach_or_out_of_sight_does_not_count():
     here = place()
     here["town"][:, 20:30] = True
@@ -69,14 +77,24 @@ def test_without_a_reading_there_is_nothing_to_compare_with():
 
 
 def test_the_next_pass_is_the_first_of_any_orbit():
-    mine = [(DAY - timedelta(days=24), 170, ""), (DAY - timedelta(days=17), 97, ""), (DAY - timedelta(days=12), 170, ""), (DAY - timedelta(days=5), 97, ""), (DAY, 170, "")]
+    mine = [(DAY - timedelta(days=ago), orbit, ("",), 1.0) for ago, orbit in ((24, 170), (17, 97), (12, 170), (5, 97), (0, 170))]
     assert passes.coming(mine, DAY + timedelta(days=2)) == DAY + timedelta(days=7)
     assert passes.coming(mine, DAY + timedelta(days=30)) > DAY + timedelta(days=30)
     assert passes.coming(mine[:1], DAY) is None
 
 
-def test_two_images_of_one_pass_are_one():
-    whole, part = (-56, -31, -53, -28), (-54.5, -31, -53, -28)
-    away = (-52, -31, -50, -28)
-    found = [(DAY, 170, whole, "a"), (DAY + timedelta(seconds=25), 170, part, "b"), (DAY + timedelta(days=6), 68, part, "c"), (DAY + timedelta(days=7), 24, away, "d")]
-    assert [urls for *_, urls in passes.over((-55, -30, -54, -29), found)] == [("a", "b"), ("c",)]
+def test_the_images_of_one_pass_are_one_and_a_corner_is_not_a_pass():
+    town = (-55, -30, -54, -29)
+    west, east, corner, away = shapely.box(-56, -31, -54.5, -28), shapely.box(-54.5, -31, -53, -28), shapely.box(-54.3, -31, -53, -28), shapely.box(-52, -31, -50, -28)
+    found = [(DAY, 170, west, "a"), (DAY + timedelta(seconds=25), 170, east, "b"), (DAY + timedelta(days=6), 68, corner, "c"), (DAY + timedelta(days=7), 24, away, "d")]
+    mine = passes.over(town, found)
+    assert [(urls, round(share, 2)) for *_, urls, share in mine] == [(("a", "b"), 1.0), (("c",), 0.3)]
+    assert [urls for *_, urls, _ in passes.whole(mine)] == [("a", "b")]
+
+
+def test_the_dark_edge_of_an_image_is_not_water(monkeypatch):
+    one = np.full((80, 80), -9.0, "float32")
+    one[:, 40:], one[:, 34:40] = np.nan, -20
+    monkeypatch.setattr(passes.radar, "picture", lambda *_: one)
+    out = passes.picture(("a",), "", (80, 80), None)
+    assert np.nanmin(out) == -9 and np.isnan(out[:, 30:]).all() and not np.isnan(out[:, :25]).any()

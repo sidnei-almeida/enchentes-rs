@@ -33,8 +33,10 @@ SPAN, KEPT = 75, 120  # days of passes that are asked for; days that a pass is k
 USUAL = 4  # passes with the river low that say which water is always there
 SPECK = 12  # pieces of ground of thirty metres: less water than this by itself is noise
 CELL = 0.0309 * 0.0269  # square kilometres
-NEAR, WHOLE = timedelta(hours=3), 0.35  # from a reading to the pass; share of the place that an image may leave empty
+NEAR, WHOLE = timedelta(hours=3), 0.65  # from a reading to the pass; share of the place that a pass has to cover
 ALL = np.ones((3, 3))
+EDGE = 12  # pieces of ground
+SMOOTH = -17  # dB of open water on a calm day
 OFF = 150  # centimetres that the drawn water may be wrong by: higher ground gets wet from the rain or for the rice, unless its water touches the river
 RIO = timedelta(hours=3)
 
@@ -58,37 +60,45 @@ def pack(slug: str, folder: Path) -> str:
     return f"{slug}: {level.shape}, {(folder / f'{slug}.npz').stat().st_size // 1000} kB"
 
 
-def found(since: datetime) -> list[tuple[datetime, int, tuple, str]]:
+def found(since: datetime) -> list[tuple[datetime, int, shapely.Geometry, str]]:
     """Every pass over the state, in the hours of Rio Grande do Sul: when, on which orbit, over what, and where the image is."""
     ask = {"collections": ["sentinel-1-rtc"], "bbox": STATE, "datetime": f"{since:%Y-%m-%dT%H:%M:%SZ}/..", "limit": 1000}
-    return sorted((datetime.fromisoformat(one["properties"]["datetime"]).replace(tzinfo=None) - RIO, one["properties"]["sat:relative_orbit"], tuple(one["bbox"]), one["assets"]["vv"]["href"])
+    every = ((datetime.fromisoformat(one["properties"]["datetime"]).replace(tzinfo=None) - RIO, one["properties"]["sat:relative_orbit"], shape(one["geometry"]), one["assets"]["vv"]["href"])
                   for one in radar.ask(radar.SEARCH, ask)["features"] if "vv" in one["assets"])
+    return sorted(every, key=lambda one: one[0])
 
 
-def over(box: tuple, passes: list) -> list[tuple[datetime, int, tuple[str, ...]]]:
-    """The passes over a place. The images of one pass are cut every half a minute of flight, and a town may be on the cut."""
-    (w, s, e, n), out = box, []
-    for at, orbit, image, url in passes:
-        if image[0] < e and image[1] < n and image[2] > w and image[3] > s:
+def over(box: tuple, passes: list) -> list[tuple[datetime, int, tuple[str, ...], float]]:
+    """The passes over a place, and the share of it that each one covers. The images of one pass are cut every half a minute of flight, and a town may be on the cut."""
+    town, out = shapely.box(*box), []
+    for at, orbit, ground, url in passes:
+        if ground.intersects(town):
             if out and out[-1][1] == orbit and at - out[-1][0] < timedelta(minutes=10):
-                out[-1] = (*out[-1][:2], (*out[-1][2], url))
+                out[-1] = (*out[-1][:2], (*out[-1][2], url), out[-1][3].union(ground))
             else:
-                out.append((at, orbit, (url,)))
-    return out
+                out.append((at, orbit, (url,), ground))
+    return [(at, orbit, urls, ground.intersection(town).area / town.area) for at, orbit, urls, ground in out]
+
+
+def whole(mine: list) -> list:
+    """The passes that show enough of the place to say something of it."""
+    return [one for one in mine if one[3] >= WHOLE]
 
 
 def picture(urls: tuple[str, ...], token: str, size: tuple, frame: rasterio.Affine) -> np.ndarray:
-    whole = np.full(size, np.nan, "float32")
+    """One pass over a place. The images fade to black at their edge, which looks like water: that strip is left out."""
+    out = np.full(size, np.nan, "float32")
     for url in urls:
-        whole = np.where(np.isnan(whole), radar.picture(url, token, size, frame), whole)
-    return whole
+        one = radar.picture(url, token, size, frame)
+        out = np.where(np.isnan(out) & ~binary_dilation(np.isnan(one), ALL, EDGE), one, out)
+    return out
 
 
-def coming(mine: list[tuple[datetime, int, tuple]], now: datetime) -> datetime | None:
+def coming(mine: list[tuple], now: datetime) -> datetime | None:
     """The satellite comes back over the same ground on a fixed number of days."""
     ahead = []
     for orbit in {one[1] for one in mine}:
-        days = [at for at, other, _ in mine if other == orbit]
+        days = [at for at, other, *_ in mine if other == orbit]
         if len(days) > 1:
             step = min(b - a for a, b in pairwise(days))
             ahead.append(days[-1] + step * max(1, int(np.ceil((now - days[-1]) / step))))
@@ -107,7 +117,9 @@ def judge(place: dict[str, np.ndarray], shot: np.ndarray, before: list[np.ndarra
     low = (np.minimum(place["level"], place["plain"]) <= int(place["top"])) & ~river & ~always & place["core"]
     see = low & ~(empty | place["town"] | place["trees"] | (uniform_filter(dry, 5) > radar.TREES))
     sees = round(float(see.sum() / max(1, low.sum())), 2)
-    if (calm := always & (dry < radar.WATER)).sum() > 50 and (shot[calm] < radar.MAYBE).mean() < radar.CALM:
+    # A field of rice that was a sheet of water a month ago is green by now, and that is not wind: only the river and the smoothest water tell.
+    smooth_ones = always & (dry < radar.WATER) & river, (dry < SMOOTH) & (last < SMOOTH) & ~empty
+    if any(one.sum() > 50 and (shot[one] < radar.MAYBE).mean() < radar.CALM for one in smooth_ones):
         return {"wind": True, "sees": sees, "km2": None, "drawn": None, "shared": None, "apart": None}, np.zeros_like(river)
     wet = ((shot < radar.WATER) | ((shot < radar.MAYBE) & (dry - shot > radar.FELL))) & ~empty
     spots, _ = label(wet | river, structure=ALL)
@@ -150,17 +162,16 @@ def look(folder: Path, link: psycopg.Connection, only: list[str]) -> None:
     def one(slug: str) -> list[tuple]:
         place, rows = places[slug], []
         mine, flood, frame = over(place["box"], passes), float(place["flood"]), rasterio.Affine(*place["frame"])
-        for at, orbit, urls in [p for p in mine if slug not in kept or p[0] > kept[slug] + timedelta(minutes=10)][-2 if slug in kept else -1:]:
-            before = [urls for day, other, urls in mine if other == orbit and day < at - timedelta(days=1) and not ((cm := level(slug, day)) and cm > flood - radar.LOW)][-USUAL:]
+        for at, orbit, urls, _ in [p for p in whole(mine) if slug not in kept or p[0] > kept[slug] + timedelta(minutes=10)][-2 if slug in kept else -1:]:
+            before = [older for day, other, older, _ in mine if other == orbit and day < at - timedelta(days=1) and not ((cm := level(slug, day)) and cm > flood - radar.LOW)][-USUAL:]
             if len(before) < 2:
                 continue
             shot, *others = [picture(one, token, place["level"].shape, frame) for one in (urls, *before)]
-            if np.isnan(shot)[place["core"]].mean() < WHOLE:
-                told, wet = judge(place, shot, others, level(slug, at))
-                rows.append((slug, at.replace(microsecond=0), level(slug, at), *(told[k] for k in ("km2", "drawn", "shared", "apart", "sees", "wind")), outline(wet, frame)))
+            told, wet = judge(place, shot, others, level(slug, at))
+            rows.append((slug, at.replace(microsecond=0), level(slug, at), *(told[k] for k in ("km2", "drawn", "shared", "apart", "sees", "wind")), outline(wet, frame)))
         return rows
 
-    due = [s for s, place in places.items() if (mine := over(place["box"], passes)) and (s not in kept or mine[-1][0] > kept[s] + timedelta(minutes=10))]
+    due = [s for s, place in places.items() if (mine := whole(over(place["box"], passes))) and (s not in kept or mine[-1][0] > kept[s] + timedelta(minutes=10))]
     token = radar.ask(radar.TOKEN)["token"] if due else ""
     with ThreadPoolExecutor(6) as pool:
         # One place that fails is asked again in the next run, and does not take the others with it.
@@ -175,7 +186,7 @@ def look(folder: Path, link: psycopg.Connection, only: list[str]) -> None:
                 print(*row[:-1], f"{len(row[-1]) // 1000} kB", flush=True)
             link.commit()
     for slug, place in places.items():
-        link.execute("update passes set next = %s where slug = %s and at = (select max(at) from passes where slug = %s)", (coming(over(place["box"], passes), now), slug, slug))
+        link.execute("update passes set next = %s where slug = %s and at = (select max(at) from passes where slug = %s)", (coming(whole(over(place["box"], passes)), now), slug, slug))
     link.execute("delete from passes where at < %s", (now - timedelta(days=KEPT),))
     link.commit()
     print(f"{len(passes)} images in {SPAN} days, {len(due)} places with a new one")

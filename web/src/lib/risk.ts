@@ -60,7 +60,7 @@ export function shownOf(hours: Hour[], forecast: Forecast | null, now: number, r
 /** Less than this is a puddle or a mistake of the radar, and not a flood. */
 export const PUDDLE = 0.3;
 /** What the radar has to say about a place, in a sentence. */
-export const seenBy = (p: Pass) => (p.wind || p.km2 === null ? "o vento atrapalhou a imagem" : p.km2 < PUDDLE ? "nada alagado à vista" : `${decimal(p.km2)} km² alagados à vista`);
+export const seenBy = (p: Pass, flood: number) => (p.wind || p.km2 === null ? "o vento atrapalhou a imagem" : p.km2 < PUDDLE ? "nada alagado à vista" : `${decimal(p.km2)} km² ${p.cm !== null && p.cm >= flood ? "alagados à vista" : "de baixada com água"}`);
 /** Of when what is shown is, for a place shown by the last thing known. */
 export const sinceOf = (p: Place, now: number) => (!p.old || !p.hours.length ? "" : !speaks(p, now) ? `Pela última leitura, ${ago(now - p.hours.at(-1)![0])}.` : p.forecast ? `Pela última previsão, ${ago(now - p.forecast.made)}.` : "");
 /** The highest the forecast says the river can get. */

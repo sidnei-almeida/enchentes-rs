@@ -31,7 +31,7 @@ const passed = (place: Place, p: Pass, now: number) => {
   if (p.wind || p.km2 === null) return `Ventava quando o satélite passou: as ondas escondem a água do radar, e esta imagem não serve.${end}`;
   const drawn = p.drawn === null || p.cm === null ? "" : waterAt(place, p.cm) === null ? " Nesse nível o mapa ainda não desenha água fora do leito." : ` No mesmo chão, o mapa desenha ${decimal(p.drawn)} km².`;
   const apart = p.apart !== null && p.apart >= PUDDLE ? ` Outros ${decimal(p.apart)} km² com água ficam longe do alcance do rio: deve ser chuva parada ou lavoura.` : "";
-  return `${river} radar ${p.km2 < PUDDLE ? "não viu água do rio fora do leito." : `viu ${decimal(p.km2)} km² alagados.`}${drawn}${apart} O radar só enxerga ${Math.round(p.sees * 100)}% do que uma cheia alcança aqui: não vê debaixo de árvores nem entre casas.${end}`;
+  return `${river} radar ${p.km2 < PUDDLE ? "não viu água do rio fora do leito." : `viu ${decimal(p.km2)} km² ${p.cm !== null && p.cm >= place.flood ? "alagados." : "de baixada com água, do rio ou da chuva."}`}${drawn}${apart} O radar só enxerga ${Math.round(p.sees * 100)}% do que uma cheia alcança aqui: não vê debaixo de árvores nem entre casas.${end}`;
 };
 const NO_GAUGES: State["gauges"] = [], NO_FILMS: Film[] = [], NO_POOLS: Pool[] = [], ALONG = Object.keys(BASINS), RANK = (g: Grade) => GRADES.indexOf(g);
 
@@ -127,7 +127,7 @@ export function Dashboard({ first }: { first: State }) {
   const pass = view === "now" && radar ? (place?.pass ?? null) : null;
   const water: Water = pass ? {
     cm: pass.cm, told: pass.cm === null ? "" : `Água que o mapa desenha com o rio em ${metres(pass.cm)}, como naquela hora`, others: [], next: null,
-    ran: pass.km2 !== null && pass.km2 >= PUDDLE ? `/api/pass?place=${slug}&at=${pass.at}` : null, ranTold: "Alagado que o radar viu",
+    ran: pass.km2 !== null && pass.km2 >= PUDDLE ? `/api/pass?place=${slug}&at=${pass.at}` : null, ranTold: "Água que o radar viu fora do leito",
   } : {
     cm: shown, told, others, next: coming,
     ran: !place ? null : coming !== null ? waterAt(place, coming) : !flood || !drawnOf(place) ? null : great ? `${slug}/2024` : hour === null ? null : waterAt(place, flood.peak),
