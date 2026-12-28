@@ -111,7 +111,7 @@ export function StateMap({ pins: every, gauges, now, water, heat, chosen, lit, o
   const box = useRef<HTMLDivElement>(null), map = useRef<Chart | null>(null), moving = useRef<Moving | null>(null), limits = useRef<GeoJSON.Feature[]>([]), [ready, setReady] = useState(false), [failed, setFailed] = useState(false), [far, setFar] = useState(true);
   const [spots, setSpots] = useState<Record<string, Spot>>({}), [holders, setHolders] = useState<Record<string, HTMLElement>>({});
   const [over, setOver] = useState<{ kind: "gauge" | "place" | "service"; key: string; text?: string; level?: number; x: number; y: number; left: boolean; up: boolean } | null>(null);
-  const [rivers, setRivers] = useState(false), [flows, setFlows] = useState(false), [photo, setPhoto] = useState(false), [close, setClose] = useState(false), land = useRef<Photo | null>(null);
+  const [rivers, setRivers] = useState(false), [flows, setFlows] = useState(false), [photo, setPhoto] = useState(false), land = useRef<Photo | null>(null);
   const [away, setAway] = useState<Away>(null), picked = useRef<{ lon: number; lat: number; zoom: number } | null>(null);
   const choose = useRef(onChoose), point_ = useRef(onLit), may = useRef(only), own_ = useRef(chosen), drawn_ = useRef(onDrawn), order = useRef<string[]>([]), hot = useRef(new Set<string>());
   useEffect(() => { choose.current = onChoose; point_.current = onLit; may.current = only; own_.current = chosen; drawn_.current = onDrawn; });
@@ -145,7 +145,7 @@ export function StateMap({ pins: every, gauges, now, water, heat, chosen, lit, o
       const unit = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
       const rows = [...marks.current].sort((a, b) => order.current.indexOf(a.slug) - order.current.indexOf(b.slug)).map((s) => { const text = all[s.slug].querySelector<HTMLElement>(".said"); return { ...s, hot: hot.current.has(s.slug), width: text?.offsetWidth ?? 0, height: text?.offsetHeight ?? 0 }; });
       const next = arrange(made, rows, unit);
-      setFar(made.getZoom() < 7.8); setClose(made.getZoom() > UNDER);
+      setFar(made.getZoom() < 7.8);
       const goal = picked.current, edge = goal ? edgeTo(made, made.project([goal.lon, goal.lat]), unit) : null, lost = made.isMoving() && !hand ? null : edge ?? (goal && made.getZoom() < goal.zoom - 1.7 ? { x: 0, y: 0, turn: 0, out: false } : null);
       setAway((old) => (old?.x === lost?.x && old?.y === lost?.y && old?.out === lost?.out ? old : lost));
       setSpots((old) => (rows.every((r) => r.slug in old && old[r.slug]?.x === next[r.slug]?.x && old[r.slug]?.y === next[r.slug]?.y) ? old : next));
@@ -220,6 +220,7 @@ export function StateMap({ pins: every, gauges, now, water, heat, chosen, lit, o
   useEffect(() => { if (ready) moving.current?.show([...(drawn ? [{ slug: drawn, cm, rest, next }] : []), ...others]); }, [ready, flows, drawn, cm, rest, next, others]);
   useEffect(() => {
     const m = map.current; if (!m || !ready) return;
+    if (photo) file("state").then((all) => (map.current?.getSource("outside") as GeoJSONSource | undefined)?.setData(around(all.features.filter((f) => f.properties?.t === "state"))), () => {});
     land.current?.show(photo); for (const [layer, what, plain, over] of OVER) m.setPaintProperty(layer, what as "fill-opacity", (photo ? over : plain) as never);
   }, [photo, ready]);
   // The rivers of the state are there when they are asked for, and always from close. What is written along them comes after them.
@@ -275,7 +276,7 @@ export function StateMap({ pins: every, gauges, now, water, heat, chosen, lit, o
   const point = (p: Place) => { const m = map.current; if (!m) return; const at = m.project([p.lon, p.lat]), { clientWidth: w, clientHeight: h } = m.getContainer(); setOver({ kind: "place", key: p.slug, x: at.x, y: at.y, left: at.x > w * 0.5, up: at.y > h * 0.5 }); };
   const guess = place && wet && drawnOf(place)!.guess;
   return (
-    <div ref={root} className={`map ${far ? "far-off" : ""} ${away ? "away" : ""} ${place && !warnings ? "alone" : ""} ${photo && close ? "pictured" : ""}`}>
+    <div ref={root} className={`map ${far ? "far-off" : ""} ${away ? "away" : ""} ${place && !warnings ? "alone" : ""} ${photo ? "pictured" : ""}`}>
       <div ref={box} className="ground" />
       <div className="frame" aria-hidden><i /><i /><i /><i /></div>
       {failed && <p className="nomap">Este navegador não conseguiu abrir o mapa. A lista ao lado e os números continuam valendo.</p>}
@@ -301,7 +302,7 @@ export function StateMap({ pins: every, gauges, now, water, heat, chosen, lit, o
       {place && away?.out && <button type="button" className="edge" style={{ left: away.x, top: away.y }} aria-label={`${place.name} está fora da tela: ir até lá`} onClick={() => map.current && goTo(map.current, place, gauges, picked, limits.current, null)}><i style={{ rotate: `${away.turn}rad` }}>➔</i>{place.name}</button>}
       {place && away && <button type="button" className="return" onClick={() => map.current && goTo(map.current, place, gauges, picked, limits.current, null)}>Voltar para {place.name}</button>}
       <div className="zoom" data-cover>
-        {close && <button type="button" className="switch" aria-pressed={photo} onClick={() => setPhoto(!photo)}>Satélite</button>}
+        <button type="button" className="switch" aria-pressed={photo} onClick={() => setPhoto(!photo)}>Satélite</button>
         <button type="button" className="switch" aria-pressed={rivers} onClick={() => setRivers(!rivers)}>Rios</button>
         <button type="button" aria-label="Aproximar" onClick={() => map.current?.zoomIn()}><Icon name="more" /></button>
         <button type="button" aria-label="Afastar" onClick={() => map.current?.zoomOut()}><Icon name="less" /></button>
@@ -315,8 +316,8 @@ export function StateMap({ pins: every, gauges, now, water, heat, chosen, lit, o
         {wet && <p>Água na construção: rasa<i className="depths" style={{ background: `linear-gradient(90deg, ${DEPTHS.map(([cm, c]) => `${c} ${cm / 6}%`).join(", ")})` }} />6 m ou mais{next !== null && ran && <><i className="hit may" />que a previsão alcança</>}</p>}
         {place && isWalled(place) && (wet || ran) && <p>Os diques não entram na conta: atrás deles, é a água que viria se falhassem.</p>}
         {!place && rivers && gauges.length > 0 && <p><s><Icon name="rising" /></s>Régua subindo<s><Icon name="falling" /></s>baixando<s className="rare"><Icon name="rising" /></s>muito acima do comum</p>}
-        {photo && close && <p>Foto de satélite de {YEAR}, com o rio normal: não é de agora.</p>}
-        {photo && close && <p className="credit">Foto: <a href="https://cloudless.eox.at" target="_blank" rel="noreferrer">EOxCloudless</a>, EOX IT Services GmbH (Copernicus Sentinel {YEAR}), CC BY-NC-SA 4.0</p>}
+        {photo && <p>Foto de satélite de {YEAR}, com o rio normal: não é de agora.</p>}
+        {photo && <p className="credit">Foto: <a href="https://cloudless.eox.at" target="_blank" rel="noreferrer">EOxCloudless</a>, EOX IT Services GmbH (Copernicus Sentinel {YEAR}), CC BY-NC-SA 4.0</p>}
         {(place || rivers) && <p className="credit">OpenStreetMap, SGB, IPH-UFRGS, ANADEM, IBGE, Copernicus, Microsoft e Google</p>}
       </div>
     </div>

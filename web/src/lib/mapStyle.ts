@@ -33,7 +33,9 @@ export const of = (slug: string | null) => ["==", ["get", "s"], slug ?? ""] as n
 /** What changes on the map over the photo of the satellites: the ground lets it through, the streets are light lines, and a dry building is only
  * drawn from so close that the photo has no more to show. */
 export const OVER: [layer: string, what: string, plain: unknown, photo: unknown][] = [
-  ["lakes", "fill-opacity", by(9.5, 1, UNDER, 0.55), by(9.5, 1, UNDER, 0)],
+  ["land", "fill-opacity", 1, 0],
+  ["outside", "fill-opacity", 0, by(6, 0.8, 9, 0.62, UNDER + 0.8, 0)],
+  ["lakes", "fill-opacity", by(9.5, 1, UNDER, 0.55), 0],
   ["veil", "fill-opacity", by(7, 0.45, 10, 0.66), by(7, 0.45, 10, 0.5)],
   ["streets", "line-opacity", 1, ["interpolate", ["linear"], ["zoom"], 12, ["match", ["get", "k"], "main", 0.55, "mid", 0.3, 0.1], 15, ["match", ["get", "k"], "main", 0.45, "mid", 0.34, 0.26]]],
   ["streets", "line-color", ["match", ["get", "k"], "main", "#5d5d66", "mid", "#414148", "#2b2b30"], ["match", ["get", "k"], "main", "#e9e6de", "mid", "#cfccc4", "#a9a69f"]],
@@ -52,11 +54,13 @@ export const STYLE: StyleSpecification = {
   version: 8,
   sources: {
     state: { type: "geojson", data: "/map/state.json" }, grid: { type: "geojson", data: "/map/grid.json" }, beds: { type: "geojson", data: "/map/beds.json", tolerance: 0.2 },
-    limits: { type: "geojson", data: "/map/limits.json", promoteId: "s" }, veil: empty, streets: empty, now: empty, flood: empty, deep: empty, ran: empty, built: empty, services: empty, gauges: empty,
+    limits: { type: "geojson", data: "/map/limits.json", promoteId: "s" }, outside: empty, veil: empty, streets: empty, now: empty, flood: empty, deep: empty, ran: empty, built: empty, services: empty, gauges: empty,
   },
   layers: [
     // What is around the state, and from close the land too, is the page behind the map: so the moving water can lie between it and the streets.
     { id: "land", type: "fill", source: "state", filter: ["==", ["get", "t"], "state"], maxzoom: UNDER, paint: { "fill-color": LAND, "fill-antialias": false } },
+    // Over the photo only: what is not the state stays in the dark.
+    { id: "outside", type: "fill", source: "outside", paint: { "fill-color": GROUND, "fill-opacity": 0, "fill-antialias": false } },
     { id: "places", type: "fill", source: "limits", paint: { "fill-color": "#ffffff", "fill-opacity": by(6, 0.035, 9.5, 0.02, UNDER, 0) } },
     { id: "lakes", type: "fill", source: "state", filter: ["==", ["get", "t"], "lake"], paint: { "fill-color": GROUND, "fill-opacity": by(9.5, 1, UNDER, 0.55) } },
     { id: "grid", type: "line", source: "grid", maxzoom: 10, paint: { "line-color": "#ffffff", "line-width": 0.7, "line-opacity": by(6, 0.055, 8.5, 0.045, 10, 0) } },
