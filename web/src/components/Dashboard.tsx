@@ -26,12 +26,13 @@ const StateMap = dynamic(() => import("./StateMap").then((m) => m.StateMap), { s
 /** Their levels are of now: the other views show other hours. */
 const EYES = ["mucum", "encantado", "estrela", "lajeado", "sao-sebastiao-do-cai", "montenegro"]; // the flood of 2024 as the satellites saw it
 /** What the radar saw, what it cannot see, and when it comes back. */
-const passed = (p: Pass, now: number) => [
-  p.wind || p.km2 === null ? "Ventava quando o satélite passou: as ondas escondem a água do radar, e esta imagem não serve." : `${p.cm === null ? "" : `Com o rio em ${metres(p.cm)}, `}${p.km2 < PUDDLE ? "o radar não viu água fora do lugar." : `o radar viu ${decimal(p.km2)} km² alagados.${p.drawn === null ? "" : ` No mesmo chão, o mapa desenha ${decimal(p.drawn)} km².`}`}`,
-  p.apart !== null && p.apart >= PUDDLE ? `Outros ${decimal(p.apart)} km² com água ficam fora do alcance do rio nesse nível: é chuva parada ou lavoura.` : "",
-  `Ele não vê água debaixo de árvores nem entre casas: aqui enxerga ${Math.round(p.sees * 100)}% do que uma cheia alcança.`,
-  p.next !== null && p.next > now ? `Volta a passar perto de ${dateIn(p.next)}.` : "",
-].filter(Boolean).join(" ").replace(/^o radar/, "O radar").trim();
+const passed = (place: Place, p: Pass, now: number) => {
+  const river = p.cm === null ? "O" : `Com o rio em ${metres(p.cm)}, o`, end = p.next !== null && p.next > now ? ` O satélite volta perto de ${dateIn(p.next)}.` : "";
+  if (p.wind || p.km2 === null) return `Ventava quando o satélite passou: as ondas escondem a água do radar, e esta imagem não serve.${end}`;
+  const drawn = p.drawn === null || p.cm === null ? "" : waterAt(place, p.cm) === null ? " Nesse nível o mapa ainda não desenha água fora do leito." : ` No mesmo chão, o mapa desenha ${decimal(p.drawn)} km².`;
+  const apart = p.apart !== null && p.apart >= PUDDLE ? ` Outros ${decimal(p.apart)} km² com água ficam longe do alcance do rio: deve ser chuva parada ou lavoura.` : "";
+  return `${river} radar ${p.km2 < PUDDLE ? "não viu água do rio fora do leito." : `viu ${decimal(p.km2)} km² alagados.`}${drawn}${apart} O radar só enxerga ${Math.round(p.sees * 100)}% do que uma cheia alcança aqui: não vê debaixo de árvores nem entre casas.${end}`;
+};
 const NO_GAUGES: State["gauges"] = [], NO_FILMS: Film[] = [], NO_POOLS: Pool[] = [], ALONG = Object.keys(BASINS), RANK = (g: Grade) => GRADES.indexOf(g);
 
 const useGrades = (places: Place[], now: number) => useMemo(() => Object.fromEntries(places.map((p) => [p.slug, gradeOf(p, now)])) as Record<string, Grade>, [places, now]);
@@ -125,14 +126,14 @@ export function Dashboard({ first }: { first: State }) {
   // What the radar saw goes over what the map draws at the level of that hour, so that one can be checked against the other.
   const pass = view === "now" && radar ? (place?.pass ?? null) : null;
   const water: Water = pass ? {
-    cm: pass.cm, told: pass.cm === null ? "" : `O que o mapa desenha com o rio em ${metres(pass.cm)}, como estava naquela hora`, others: [], next: null,
+    cm: pass.cm, told: pass.cm === null ? "" : `Água que o mapa desenha com o rio em ${metres(pass.cm)}, como naquela hora`, others: [], next: null,
     ran: pass.km2 !== null && pass.km2 >= PUDDLE ? `/api/pass?place=${slug}&at=${pass.at}` : null, ranTold: "Alagado que o radar viu",
   } : {
     cm: shown, told, others, next: coming,
     ran: !place ? null : coming !== null ? waterAt(place, coming) : !flood || !drawnOf(place) ? null : great ? `${slug}/2024` : hour === null ? null : waterAt(place, flood.peak),
     ranTold: coming !== null ? `Até onde pode ir nas próximas ${hoursOf(place!)} horas, se o rio chegar a ${metres(coming)}` : !flood ? "" : great ? "Onde os satélites viram água em maio de 2024" : `Até onde a água foi com o pico de ${metres(flood.peak)}, calculado pelo nível`,
   };
-  const pins = usePins(places, grades, now, view === "now" ? null : slug, shown, whole.said), heard = useMemo(() => gaugesOf(gauges, some, filter), [gauges, some, filter]);
+  const pins = usePins(places, grades, now, view === "now" && !pass?.cm ? null : slug, pass?.cm ?? shown, whole.said), heard = useMemo(() => gaugesOf(gauges, some, filter), [gauges, some, filter]);
 
   const move = (cm: number) => { if (slug) { setPlaying(false); setTried((t) => ({ ...t, [slug]: cm })); } };
   // Nothing plays by itself: a flood opens at its peak and the rivers at their highest, which is what people look for first.
@@ -182,13 +183,13 @@ export function Dashboard({ first }: { first: State }) {
           <div className="scene">
           <StateMap pins={pins} gauges={view === "now" ? heard : NO_GAUGES} now={now} water={water} heat={whole.heat} chosen={slug} lit={lit} only={kept} near={filtered && month === null} warnings={view === "now"} onChoose={(next) => (next ? choose(next) : back())} onWhole={() => { choose(null); setMonth(null); setFilter(ALL); }} onLit={setLit} onDrawn={setDrawn} />
           <Opening done={drawn} />
-          <div className="head" data-cover>
+          <div className={`head ${pass ? "dusk" : ""}`} data-cover>
             {view === "now" && !place && <><h1>{filter.grade ? `${NAMES[filter.grade]} em ${some.length} ${some.length === 1 ? "lugar" : "lugares"}` : summary(list).split(", ")[0]}</h1><p>{filter.grade ? MEANS[filter.grade] : (where ?? "Rio Grande do Sul")}{filter.grade && where ? ` ${where}.` : ""}{!filter.grade && `, ${some.length} ${some.length === 1 ? "lugar" : "lugares"}`}</p>
               {(lastly || some.some((p) => p.hours.length > 0 && !speaks(p, now))) && <div className="seen" role="group" aria-label="Leitura que o painel mostra"><button type="button" aria-pressed={!lastly} onClick={() => setWanted(false)}>Agora</button><button type="button" aria-pressed={lastly} onClick={() => setWanted(true)}>Última leitura</button></div>}
               {out && <p className="since">Sem contato com as réguas desde {momentOf(contact).replace(", ", " às ")}, {ago(now - contact)}. {lastly ? "O mapa mostra essa última leitura, e não o rio de agora." : "O painel procura de novo a cada hora."}</p>}</>}
             {view === "now" && place && <button type="button" className="play" onClick={() => choose(null)}><Icon name="back" />{where ? `Voltar: ${where}` : "Ver o estado todo"}</button>}
             {view === "now" && place?.pass && <div className="seen" role="group" aria-label="O que o mapa mostra"><button type="button" aria-pressed={!radar} onClick={() => setRadar(false)}>Agora</button><button type="button" aria-pressed={radar} onClick={() => setRadar(true)}>Radar de {dateIn(place.pass.at)}</button></div>}
-            {pass && <p className="since">{passed(pass, now)}</p>}
+            {pass && <p className="since">{passed(place!, pass, now)}</p>}
             {view === "rise" && place && <Climb place={place} cm={level} playing={playing} onPlay={climb} />}
             {view === "rise" && !place && <ClimbAll places={some} part={part} playing={playing} onPlay={() => { if (!playing && part >= 100) setPart(0); setPlaying(!playing); }} />}
             {view === "past" && !place && <><h1>{month === null ? "Onde mais inundou" : monthName(month)}</h1><p>{month === null ? `Enchentes no registro de cada cidade${where ? `, ${where}` : ""}` : `${whole.only?.size ?? 0} ${whole.only?.size === 1 ? "cidade inundada" : "cidades inundadas"}${where ? `, ${where}` : ""}`}</p></>}
