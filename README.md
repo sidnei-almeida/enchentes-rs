@@ -172,6 +172,7 @@ cd .. && uv sync --group risk && uv run --no-sync pytest   # the pipeline and it
 | IPH-UFRGS | Flood studies and the relief of the state |
 | National weather services | Open archives of weather forecasts |
 | Copernicus | Radar images and photos of past floods |
+| [EOxCloudless](https://cloudless.eox.at) by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2025), CC BY-NC-SA 4.0 | The satellite view of the map |
 | [IBGE](https://www.ibge.gov.br) | Borders, and the addresses of the 2022 census |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright), Microsoft and Google | Streets, services and buildings |
 

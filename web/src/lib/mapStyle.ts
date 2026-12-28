@@ -30,6 +30,19 @@ export const service = (cm: number | null): ExpressionSpecification => ["concat"
 export const first = (cm: number | null): ExpressionSpecification => ["+", ["case", ["all", [">", ["get", "l"], 0], ["<=", ["get", "l"], cm ?? -1]], 0, 20], ["match", ["get", "k"], ...Object.keys(KINDS).flatMap((k, i) => [k, i]), 19]] as unknown as ExpressionSpecification;
 export const of = (slug: string | null) => ["==", ["get", "s"], slug ?? ""] as never;
 
+/** What changes on the map over the photo of the satellites: the ground lets it through, the streets are light lines, and a dry building is only
+ * drawn from so close that the photo has no more to show. */
+export const OVER: [layer: string, what: string, plain: unknown, photo: unknown][] = [
+  ["lakes", "fill-opacity", by(9.5, 1, UNDER, 0.55), by(9.5, 1, UNDER, 0)],
+  ["veil", "fill-opacity", by(7, 0.45, 10, 0.66), by(7, 0.45, 10, 0.5)],
+  ["streets", "line-opacity", 1, ["interpolate", ["linear"], ["zoom"], 12, ["match", ["get", "k"], "main", 0.55, "mid", 0.3, 0.1], 15, ["match", ["get", "k"], "main", 0.45, "mid", 0.34, 0.26]]],
+  ["streets", "line-color", ["match", ["get", "k"], "main", "#5d5d66", "mid", "#414148", "#2b2b30"], ["match", ["get", "k"], "main", "#e9e6de", "mid", "#cfccc4", "#a9a69f"]],
+];
+export const dryOver = (cm: number | null, next: number | null, photo: boolean): ExpressionSpecification => {
+  const wet = ["all", [">", ["get", "l"], 0], ["<=", ["get", "l"], Math.max(cm ?? -1, next ?? -1)]];
+  return (photo ? ["interpolate", ["linear"], ["zoom"], 11.2, 0, 12.2, ["case", wet, 1, 0], 14.2, ["case", wet, 1, 0], 15.6, ["case", wet, 1, 0.6]] : by(11.2, 0, 12.2, 1)) as unknown as ExpressionSpecification;
+};
+
 /** The water that the map draws by itself where the moving water cannot run. */
 export const STILL = ["streams", "rivers", "great", "beds", "now", "flood", "deep", "shore", "end", "guess"];
 /** What belongs to the rivers: on the whole state only when the reader asks for them. */
