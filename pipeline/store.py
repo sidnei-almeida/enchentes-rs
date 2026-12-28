@@ -37,6 +37,7 @@ TABLES = {
     "scores": "slug text, warning text, years int, floods int, warned int, median_hours real, false_warnings int, false_per_year real, primary key (slug, warning)",
     "past": "slug text, flood text, at timestamp, came real, middle_6h real, high_6h real, middle_12h real, high_12h real, primary key (slug, flood, at)",
     "readings": "code text, at timestamp, cm real, rain real, primary key (code, at)",
+    "passes": "slug text, at timestamp, cm real, km2 real, drawn real, shared real, apart real, sees real, wind boolean, next timestamp, shape text, primary key (slug, at)",  # by pipeline/passes.py
     "forecasts": "code text, hour timestamp, made timestamp, warning text, gauge text, last_seen_h int, last_level real, h6 real, h6_high real, h12 real, h12_high real, storm real, h24 real, h24_high real, h48 real, h48_high real, primary key (code, hour)",
 }
 NOVA = [("observation", 6, 12, 12, 21.0, 30, 5.0), ("attention", 6, 12, 12, 9.5, 28, 4.7), ("alarm", 6, 12, 12, 7.5, 9, 1.5)]  # its exam, 2021 to 2026 (README)

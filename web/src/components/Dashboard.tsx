@@ -4,9 +4,9 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ALL, BASINS, fits, gaugesOf, type Filter } from "@/lib/filter";
 import { lastSeen, momentsOf, paceAt, topOf } from "@/lib/film";
-import { ago, count, metres, momentOf, speedOf } from "@/lib/format";
-import { byLast, contactOf, drawnOf, gradeOf, GRADES, held, holds, hoursOf, isFresh, isSparse, isStudied, lateOnes, levelAt, levelOf, MEANS, mostOf, muteOnes, NAMES, OVERDUE, share, speaks, summary, waterAt, type Grade } from "@/lib/risk";
-import type { Film, Flood, Place, State } from "@/lib/types";
+import { ago, count, dateIn, decimal, metres, momentOf, speedOf } from "@/lib/format";
+import { byLast, contactOf, drawnOf, gradeOf, GRADES, held, holds, hoursOf, isFresh, isSparse, isStudied, lateOnes, levelAt, levelOf, MEANS, mostOf, muteOnes, NAMES, OVERDUE, PUDDLE, share, speaks, summary, waterAt, type Grade } from "@/lib/risk";
+import type { Film, Flood, Pass, Place, State } from "@/lib/types";
 import type { Pool } from "@/lib/water";
 import { Flow, Small } from "./Flow";
 import { Homes } from "./Homes";
@@ -25,6 +25,13 @@ import { useFresh } from "./useFresh";
 const StateMap = dynamic(() => import("./StateMap").then((m) => m.StateMap), { ssr: false, loading: () => <div className="map" /> });
 /** Their levels are of now: the other views show other hours. */
 const EYES = ["mucum", "encantado", "estrela", "lajeado", "sao-sebastiao-do-cai", "montenegro"]; // the flood of 2024 as the satellites saw it
+/** What the radar saw, what it cannot see, and when it comes back. */
+const passed = (p: Pass, now: number) => [
+  p.wind || p.km2 === null ? "Ventava quando o satélite passou: as ondas escondem a água do radar, e esta imagem não serve." : `${p.cm === null ? "" : `Com o rio em ${metres(p.cm)}, `}${p.km2 < PUDDLE ? "o radar não viu água fora do lugar." : `o radar viu ${decimal(p.km2)} km² alagados.${p.drawn === null ? "" : ` No mesmo chão, o mapa desenha ${decimal(p.drawn)} km².`}`}`,
+  p.apart !== null && p.apart >= PUDDLE ? `Outros ${decimal(p.apart)} km² com água ficam fora do alcance do rio nesse nível: é chuva parada ou lavoura.` : "",
+  `Ele não vê água debaixo de árvores nem entre casas: aqui enxerga ${Math.round(p.sees * 100)}% do que uma cheia alcança.`,
+  p.next !== null && p.next > now ? `Volta a passar perto de ${dateIn(p.next)}.` : "",
+].filter(Boolean).join(" ").replace(/^o radar/, "O radar").trim();
 const NO_GAUGES: State["gauges"] = [], NO_FILMS: Film[] = [], NO_POOLS: Pool[] = [], ALONG = Object.keys(BASINS), RANK = (g: Grade) => GRADES.indexOf(g);
 
 const useGrades = (places: Place[], now: number) => useMemo(() => Object.fromEntries(places.map((p) => [p.slug, gradeOf(p, now)])) as Record<string, Grade>, [places, now]);
@@ -84,7 +91,7 @@ function useWhole(places: Place[], view: View, open: boolean, month: number | nu
 
 export function Dashboard({ first }: { first: State }) {
   const [state, setState] = useState(first), [now, setNow] = useState(first.read), [view, setView] = useState<View>("now"), [chosen, setChosen] = useState<string | null>(null), [lit, setLit] = useState<string | null>(null), [filter, setFilter] = useState(ALL), [drawn, setDrawn] = useState(false);
-  const [tried, setTried] = useState<Record<string, number>>({}), [picked, setPicked] = useState<Record<string, number>>({}), [hour, setHour] = useState<number | null>(null), [playing, setPlaying] = useState(false), [month, setMonth] = useState<number | null>(null), [part, setPart] = useState(0), [wanted, setWanted] = useState<boolean | null>(null);
+  const [tried, setTried] = useState<Record<string, number>>({}), [picked, setPicked] = useState<Record<string, number>>({}), [hour, setHour] = useState<number | null>(null), [playing, setPlaying] = useState(false), [month, setMonth] = useState<number | null>(null), [part, setPart] = useState(0), [wanted, setWanted] = useState<boolean | null>(null), [radar, setRadar] = useState(false);
 
   // The clock runs here, so that an old reading is seen growing old even when nothing new comes. It starts at once and so does the first
   // question: the page itself may have been kept for hours, and it must not pass for the river of now.
@@ -115,7 +122,12 @@ export function Dashboard({ first }: { first: State }) {
   const shown = !place ? null : view === "rise" ? level : view === "past" ? (film && hour !== null ? (seen?.cm ?? null) : flood!.peak) : fresh ? last : null;
   const told = shown === null ? "" : view === "now" ? `${place && speaks(place, now) ? "Água agora" : "Água na última leitura"}, com o rio em ${metres(shown)}` : `Água com o rio em ${metres(shown)}`, great = flood && isGreat(flood) && EYES.includes(slug!);
   const near = useOthers(places, grades, view, slug), whole = useWhole(some, view, !place && (view === "rise" || view === "past"), month, part), others = view === "now" ? near : whole.pools, open_ = whole.only ?? only, kept = open_ && slug && !open_.has(slug) ? new Set([...open_, slug]) : open_;
-  const water: Water = {
+  // What the radar saw goes over what the map draws at the level of that hour, so that one can be checked against the other.
+  const pass = view === "now" && radar ? (place?.pass ?? null) : null;
+  const water: Water = pass ? {
+    cm: pass.cm, told: pass.cm === null ? "" : `O que o mapa desenha com o rio em ${metres(pass.cm)}, como estava naquela hora`, others: [], next: null,
+    ran: pass.km2 !== null && pass.km2 >= PUDDLE ? `/api/pass?place=${slug}&at=${pass.at}` : null, ranTold: "Alagado que o radar viu",
+  } : {
     cm: shown, told, others, next: coming,
     ran: !place ? null : coming !== null ? waterAt(place, coming) : !flood || !drawnOf(place) ? null : great ? `${slug}/2024` : hour === null ? null : waterAt(place, flood.peak),
     ranTold: coming !== null ? `Até onde pode ir nas próximas ${hoursOf(place!)} horas, se o rio chegar a ${metres(coming)}` : !flood ? "" : great ? "Onde os satélites viram água em maio de 2024" : `Até onde a água foi com o pico de ${metres(flood.peak)}, calculado pelo nível`,
@@ -175,6 +187,8 @@ export function Dashboard({ first }: { first: State }) {
               {(lastly || some.some((p) => p.hours.length > 0 && !speaks(p, now))) && <div className="seen" role="group" aria-label="Leitura que o painel mostra"><button type="button" aria-pressed={!lastly} onClick={() => setWanted(false)}>Agora</button><button type="button" aria-pressed={lastly} onClick={() => setWanted(true)}>Última leitura</button></div>}
               {out && <p className="since">Sem contato com as réguas desde {momentOf(contact).replace(", ", " às ")}, {ago(now - contact)}. {lastly ? "O mapa mostra essa última leitura, e não o rio de agora." : "O painel procura de novo a cada hora."}</p>}</>}
             {view === "now" && place && <button type="button" className="play" onClick={() => choose(null)}><Icon name="back" />{where ? `Voltar: ${where}` : "Ver o estado todo"}</button>}
+            {view === "now" && place?.pass && <div className="seen" role="group" aria-label="O que o mapa mostra"><button type="button" aria-pressed={!radar} onClick={() => setRadar(false)}>Agora</button><button type="button" aria-pressed={radar} onClick={() => setRadar(true)}>Radar de {dateIn(place.pass.at)}</button></div>}
+            {pass && <p className="since">{passed(pass, now)}</p>}
             {view === "rise" && place && <Climb place={place} cm={level} playing={playing} onPlay={climb} />}
             {view === "rise" && !place && <ClimbAll places={some} part={part} playing={playing} onPlay={() => { if (!playing && part >= 100) setPart(0); setPlaying(!playing); }} />}
             {view === "past" && !place && <><h1>{month === null ? "Onde mais inundou" : monthName(month)}</h1><p>{month === null ? `Enchentes no registro de cada cidade${where ? `, ${where}` : ""}` : `${whole.only?.size ?? 0} ${whole.only?.size === 1 ? "cidade inundada" : "cidades inundadas"}${where ? `, ${where}` : ""}`}</p></>}
@@ -182,7 +196,7 @@ export function Dashboard({ first }: { first: State }) {
           </div>
           </div>
           <aside className="side">
-            {view === "now" && (place ? <Now place={place} gauges={gauges} now={now} towns={towns} onClose={close} /> : <Overview places={some} gauges={heard} now={now} onChoose={choose} onLit={setLit} onLast={() => setWanted(true)} />)}
+            {view === "now" && (place ? <Now place={place} gauges={gauges} now={now} towns={towns} radar={radar} onRadar={() => setRadar(!radar)} onClose={close} /> : <Overview places={some} gauges={heard} now={now} onChoose={choose} onLit={setLit} onLast={() => setWanted(true)} />)}
             {view === "rise" && place && <Rise place={place} cm={level} towns={towns} onMove={move} onNow={() => move(Math.round((last ?? place.flood) / 10) * 10)} onClose={close} />}
             {view === "past" && place && flood && <PastSide film={film} flood={flood} place={place} towns={towns} at={hour === null ? null : at} onHour={(h) => { setPlaying(false); setHour(h); }} onFlood={watchFlood} onAll={close} />}
             {view === "rise" && !place && <RiseAll places={some} part={part} where={where} onPart={(p) => { setPlaying(false); setPart(p); }} onOpen={choose} onLit={setLit} />}

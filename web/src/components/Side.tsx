@@ -1,8 +1,8 @@
 "use client";
 
 import { proofOf, SAID } from "@/lib/proof";
-import { ago, count, decimal, hourOf, metres, rate, span, speedOf } from "@/lib/format";
-import { alsoAt, drawnOf, gradeOf, homesAt, hoursOf, isFresh, isSpeaking, isRelief, isStudied, meansOf, mostOf, NAMES, seenOf, silence, sinceOf, speaks, stepAt } from "@/lib/risk";
+import { ago, count, dayOf, decimal, hourOf, metres, rate, span, speedOf } from "@/lib/format";
+import { alsoAt, drawnOf, gradeOf, homesAt, hoursOf, isFresh, isSpeaking, isRelief, isStudied, meansOf, mostOf, NAMES, seenBy, seenOf, silence, sinceOf, speaks, stepAt } from "@/lib/risk";
 import type { Flood, Gauge, Place, Warning } from "@/lib/types";
 import { Icon } from "./Icon";
 import { Badge } from "./Mark";
@@ -63,7 +63,7 @@ const Floods = ({ floods, place }: { floods: Flood[]; place: Place }) => {
   return <div className="greats" style={{ "--rows": floods.length } as React.CSSProperties}>{floods.map((f) => <div key={f.start}><span>{MONTH.format(f.top)}</span><div className="thread"><i style={{ width: `${Math.max(1, ((f.peak - place.flood) / most) * 100)}%` }} /></div><em>{metres(f.peak)}</em></div>)}</div>;
 };
 
-export function Now({ place, gauges, now, towns, onClose }: { place: Place; gauges: Gauge[]; now: number; towns: Towns; onClose: () => void }) {
+export function Now({ place, gauges, now, towns, radar, onRadar, onClose }: { place: Place; gauges: Gauge[]; now: number; towns: Towns; /** The map is showing what the radar saw. */ radar: boolean; onRadar: () => void; onClose: () => void }) {
   const next = place.forecast?.ahead ?? [], grade = gradeOf(place, now), last = place.hours.at(-1), f = place.forecast, most = mostOf(place), fresh = isFresh(place, now), on = speaks(place, now), before = last && place.hours.findLast(([at]) => at <= last[0] - 3 * HOUR);
   const speed = last && before ? (last[1] - before[1]) / ((last[0] - before[0]) / HOUR) : null, over = last && fresh ? last[1] >= place.flood : false, great = [...place.floods].sort((a, b) => b.peak - a.peak);
   // The hours of the forecast count from when it was made, and the reader counts from now.
@@ -84,6 +84,7 @@ export function Now({ place, gauges, now, towns, onClose }: { place: Place; gaug
                 {place.rain24 !== null && <Fact label="Chuva em 24 h">{decimal(place.rain24)} mm</Fact>}
               </div>
             </dl>
+            {place.pass && <button type="button" className="sky" aria-pressed={radar} onClick={onRadar}><span>Radar do satélite, {dayOf(place.pass.at)} às {hourOf(place.pass.at)}</span><em>{seenBy(place.pass)}</em></button>}
             {place.source === "PRESS" && <p className="hint">Nível de inundação publicado pela imprensa, sem documento oficial encontrado.</p>}
           </Card>
           <Card title={`Próximas ${hoursOf(place)} horas`} note={f ? `feita ${ago(now - f.made)}` : undefined}>

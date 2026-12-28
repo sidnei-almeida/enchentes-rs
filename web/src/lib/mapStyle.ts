@@ -68,7 +68,7 @@ export const STYLE: StyleSpecification = {
     { id: "towns", type: "line", source: "state", filter: ["==", ["get", "t"], "town"], maxzoom: 11.5, paint: { "line-color": "#23272b", "line-width": by(6, 0.6, 9, 0.8, 13, 1) } },
     { id: "edge", type: "line", source: "state", filter: ["==", ["get", "t"], "state"], maxzoom: 11.5, layout: { "line-join": "round" }, paint: { "line-color": "#9ea1a4", "line-width": by(6, 0.9, 11, 0.8) } },
     { id: "streams", type: "line", source: "state", filter: river(3), paint: { "line-color": "#192226", "line-width": wide(0.6, 2) } },
-    { id: "ran", type: "fill", source: "ran", filter: polygon, paint: { "fill-color": "#d9c48f", "fill-opacity": 0.13 } },
+    { id: "ran", type: "fill", source: "ran", filter: polygon, paint: { "fill-color": "#d9c48f", "fill-opacity": ["case", ["==", ["get", "l"], "seen"], 0.34, 0.13] } },
     { id: "now", type: "fill", source: "now", minzoom: 8, filter: polygon, paint: { "fill-color": "#23363f", "fill-opacity": 0.8 } },
     { id: "flood", type: "fill", source: "flood", filter: polygon, paint: { "fill-color": "#23363f", "fill-opacity": 0.7 } },
     { id: "deep", type: "fill", source: "deep", filter: polygon, paint: { "fill-color": "#365059", "fill-opacity": 0.6 } },
@@ -81,7 +81,7 @@ export const STYLE: StyleSpecification = {
     // Where the study ended the water goes on, and where the terrain drew it the edge is not exact: neither gets a firm shore.
     { id: "end", type: "line", source: "flood", filter: ["==", ["get", "l"], "end"], paint: { "line-color": "#839aa3", "line-width": 1.4, "line-dasharray": [1, 3], "line-opacity": 0.7 } },
     { id: "guess", type: "line", source: "flood", filter: ["==", ["get", "g"], 1], paint: { "line-color": "#839aa3", "line-width": 1.2, "line-dasharray": [3, 2], "line-opacity": 0.8 } },
-    { id: "ran-edge", type: "line", source: "ran", filter: ["==", ["get", "l"], "shore"], paint: { "line-color": "#d9c48f", "line-width": 1.3, "line-opacity": 0.85 } },
+    { id: "ran-edge", type: "line", source: "ran", filter: ["in", ["get", "l"], ["literal", ["shore", "seen"]]], paint: { "line-color": "#d9c48f", "line-width": 1.3, "line-opacity": 0.85 } },
     // The chosen municipality stays in the light and the rest of the map goes dark.
     { id: "veil", type: "fill", source: "veil", filter: polygon, paint: { "fill-color": GROUND, "fill-opacity": by(7, 0.45, 10, 0.66), "fill-antialias": false } },
     { id: "called-edge", type: "line", source: "limits", maxzoom: 11.8, layout: { "line-join": "round" }, paint: { "line-color": TINT, "line-width": by(6, 0.8, 11, 1.1), "line-opacity": by(10.5, 0.62, 11.8, 0) } },

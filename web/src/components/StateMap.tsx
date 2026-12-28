@@ -26,7 +26,7 @@ const HOT: Grade[] = ["flood", "alarm", "attention"];
 /** Files are asked once. A level that is not there yet never clears the one on screen. */
 const kept = new Map<string, Promise<GeoJSON.FeatureCollection>>();
 const file = (path: string) => {
-  if (!kept.has(path)) kept.set(path, fetch(`/map/${path}.json`).then((r) => { if (!r.ok) throw new Error(path); return r.json(); }).then(unpacked).catch((e) => { kept.delete(path); throw e; }));
+  if (!kept.has(path)) kept.set(path, fetch(path.startsWith("/") ? path : `/map/${path}.json`).then((r) => { if (!r.ok) throw new Error(path); return r.json(); }).then(unpacked).catch((e) => { kept.delete(path); throw e; }));
   return kept.get(path)!;
 };
 

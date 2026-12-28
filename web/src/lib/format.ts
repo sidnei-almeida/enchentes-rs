@@ -15,6 +15,8 @@ const name = new Intl.DateTimeFormat("pt-BR", { timeZone: TZ, weekday: "short" }
 export const dayName = (at: number) => name.format(at).replace(".", "");
 export const weekday = (at: number) => week.format(at).replace(".", "");
 export const dateOf = (at: number) => long.format(at);
+/** "26 de dezembro" */
+export const dateIn = (at: number) => long.format(at).replace(/ de \d+$/, "");
 /** "30 de abril, 19:00" */
 export const momentOf = (at: number) => `${long.format(at).replace(/ de \d+$/, "")}, ${clock.format(at)}`;
 export const speedOf = (cm: number) => (Math.abs(cm) < 1.5 ? "parado" : `${cm > 0 ? "subindo" : "baixando"} ${Math.abs(cm) >= 100 ? `${one.format(Math.abs(cm) / 100)} m` : `${whole.format(Math.abs(cm))} cm`} por hora`);

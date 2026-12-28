@@ -1,0 +1,27 @@
+# What the radar of Sentinel-1 saw in its last pass over each place. See pipeline/passes.py.
+# Each place is passed every 6 to 12 days: most of the runs find nothing new and end in seconds.
+name: radar
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 */2 * * *"
+concurrency:
+  group: radar
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --frozen --no-dev --group risk
+      - run: mkdir packs && gh release download live-passes --pattern passes.tar --output - | tar x -C packs
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: uv run --frozen --no-dev --group risk python -W ignore -m pipeline.passes look packs
+        env:
+          NEON_URL: ${{ secrets.NEON_URL }}

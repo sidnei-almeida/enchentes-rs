@@ -5,14 +5,18 @@ live runs: one question tells if there is a new pass, and only then it is downlo
 in the passes of the weeks before with the river low: so the river, the dams and the rice fields that are full on purpose do not count.
 The radar does not see water between houses or under trees, and on a day of wind it sees nothing: every row says how much of the ground it could judge.
 `pack` keeps what this needs to know of each place, made from the terrain: run it again when the drawn water changes.
-Run: python -m pipeline.passes pack <folder> | look <folder>
+Run: python -m pipeline.passes pack <folder> | look <folder> [a place ...]
 """
 import json
-from datetime import datetime, timedelta
+import sys
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from itertools import pairwise
+from multiprocessing import get_context
 from pathlib import Path
 
 import numpy as np
+import psycopg
 import rasterio
 import shapely
 from rasterio import features
@@ -22,29 +26,35 @@ from shapely.geometry import mapping, shape
 from pipeline import radar
 from pipeline.around import SPOTS, box_of
 from pipeline.shapes import METRE, packed, smooth
+from pipeline.store import TABLES, address
 
 STATE = (-57.8, -33.9, -49.5, -26.9)
 SPAN, KEPT = 75, 120  # days of passes that are asked for; days that a pass is kept
 USUAL = 4  # passes with the river low that say which water is always there
 SPECK = 12  # pieces of ground of thirty metres: less water than this by itself is noise
 CELL = 0.0309 * 0.0269  # square kilometres
+NEAR, WHOLE = timedelta(hours=3), 0.35  # from a reading to the pass; share of the place that an image may leave empty
+ALL = np.ones((3, 3))
+OFF = 150  # centimetres that the drawn water may be wrong by: higher ground gets wet from the rain or for the rice, unless its water touches the river
 RIO = timedelta(hours=3)
 
 
 def pack(slug: str, folder: Path) -> str:
     """The level at which each piece of ground gets wet, as the map draws it, and where the radar is blind: houses and woods."""
-    from pipeline.plain import ALL, CLOSE, WHOLE, buildings, cells, levels, reached, share_out
+    from pipeline.plain import CLOSE, buildings, cells, levels, reached, share_out
+    from pipeline.plain import WHOLE as CORE
 
     built = shapely.centroid(buildings(slug))
     level, river, frame, plain = reached(slug, built)
     at, count = cells(built, frame, level.shape), np.zeros(level.shape, "float32")
     np.add.at(count, at, 1)
     town = binary_dilation(gaussian_filter(count, 5) * 2 * np.pi * 25 > CLOSE, ALL, 4)
-    trees = np.load(path)["trees"] > 0 if (path := radar.PHOTOS / f"{slug}.npz").exists() and "trees" in np.load(path) else np.zeros(level.shape, bool)
+    # From the photos of pipeline/photo.py: woods, and the dams and fields that are full with the river low.
+    trees = sum((one[name] > 0 for name in ("trees", "full") if name in one), np.zeros(level.shape, bool)) > 0 if (path := radar.PHOTOS / f"{slug}.npz").exists() and (one := np.load(path)) else np.zeros(level.shape, bool)
     top = levels(slug)[-1]
     small = lambda one: ((np.clip(one, SPOTS[slug]["flood"] - 600, top + 4) / 4).round() * 4).astype("int16")  # what never floods is all the same
     folder.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(folder / f"{slug}.npz", level=small(level), plain=small(plain), river=river, town=town, trees=trees, core=share_out(slug, level.shape, frame) <= WHOLE, frame=np.array(frame[:6]), top=top)
+    np.savez_compressed(folder / f"{slug}.npz", level=small(level), plain=small(plain), river=river, town=town, trees=trees, core=share_out(slug, level.shape, frame) <= CORE, frame=np.array(frame[:6]), top=top, box=np.array(box_of(slug)), flood=SPOTS[slug]["flood"])
     return f"{slug}: {level.shape}, {(folder / f'{slug}.npz').stat().st_size // 1000} kB"
 
 
@@ -55,14 +65,26 @@ def found(since: datetime) -> list[tuple[datetime, int, tuple, str]]:
                   for one in radar.ask(radar.SEARCH, ask)["features"] if "vv" in one["assets"])
 
 
-def over(slug: str, passes: list) -> list[tuple[datetime, int, str]]:
-    """The ones that cover the whole place. Two images of one pass are cut a minute apart: one is enough."""
-    w, s, e, n = box_of(slug)
-    whole = [(at, orbit, url) for at, orbit, box, url in passes if box[0] < w and box[1] < s and box[2] > e and box[3] > n]
-    return [one for i, one in enumerate(whole) if not i or one[0] - whole[i - 1][0] > timedelta(minutes=10)]
+def over(box: tuple, passes: list) -> list[tuple[datetime, int, tuple[str, ...]]]:
+    """The passes over a place. The images of one pass are cut every half a minute of flight, and a town may be on the cut."""
+    (w, s, e, n), out = box, []
+    for at, orbit, image, url in passes:
+        if image[0] < e and image[1] < n and image[2] > w and image[3] > s:
+            if out and out[-1][1] == orbit and at - out[-1][0] < timedelta(minutes=10):
+                out[-1] = (*out[-1][:2], (*out[-1][2], url))
+            else:
+                out.append((at, orbit, (url,)))
+    return out
 
 
-def coming(mine: list[tuple[datetime, int, str]], now: datetime) -> datetime | None:
+def picture(urls: tuple[str, ...], token: str, size: tuple, frame: rasterio.Affine) -> np.ndarray:
+    whole = np.full(size, np.nan, "float32")
+    for url in urls:
+        whole = np.where(np.isnan(whole), radar.picture(url, token, size, frame), whole)
+    return whole
+
+
+def coming(mine: list[tuple[datetime, int, tuple]], now: datetime) -> datetime | None:
     """The satellite comes back over the same ground on a fixed number of days."""
     ahead = []
     for orbit in {one[1] for one in mine}:
@@ -73,28 +95,33 @@ def coming(mine: list[tuple[datetime, int, str]], now: datetime) -> datetime | N
     return min(ahead, default=None)
 
 
-def judge(place: dict[str, np.ndarray], shot: np.ndarray, before: list[np.ndarray], cm: float | None) -> dict:
+def judge(place: dict[str, np.ndarray], shot: np.ndarray, before: list[np.ndarray], cm: float | None) -> tuple[dict, np.ndarray]:
     """The water of the flood in one pass, and how much of it the map draws at the level that the river had at that hour."""
-    dry = np.nanmedian(np.stack(before), 0)
+    dry, last = np.nanmedian(np.stack(before), 0), before[-1]
     empty = np.isnan(shot) | np.isnan(dry)
-    shot, dry = uniform_filter(np.where(empty, 0, shot), 3), uniform_filter(np.where(empty, 0, dry), 3)
-    always = ((dry < radar.WATER) | place["river"]) & ~empty
-    blind = empty | place["town"] | place["trees"] | (uniform_filter(dry, 5) > radar.TREES)
-    out = {"wind": bool((shot[(dry < radar.WATER) & ~empty] < radar.MAYBE).mean() < radar.CALM) if (dry < radar.WATER).sum() > 50 else False}
-    wet = ((shot < radar.WATER) | ((shot < radar.MAYBE) & (dry - shot > radar.FELL))) & ~empty
+    even = lambda one: uniform_filter(np.where(empty | np.isnan(one), 0, one), 3)
+    shot, dry, last = even(shot), even(dry), even(last)
+    # A field may have been filled for the rice since the first of them: the last one with the river low counts by itself.
+    river, always = place["river"], ((dry < radar.WATER) | (last < radar.WATER)) & ~empty
     # Only where a flood of the river can get to: a full field on a hill is not one.
-    low = (np.minimum(place["level"], place["plain"]) <= int(place["top"])) | place["river"]
-    wet &= low
-    spots, _ = label(wet | place["river"], structure=np.ones((3, 3)))
-    wet &= (np.bincount(spots.ravel()) > SPECK)[spots]
-    new, see = wet & ~always, ~blind & ~always & low & place["core"]
-    out |= {"km2": round(float((new & place["core"]).sum() * CELL), 1), "sees": round(float(see.sum() / max(1, (low & ~always & place["core"]).sum())), 2), "wet": wet}
+    low = (np.minimum(place["level"], place["plain"]) <= int(place["top"])) & ~river & ~always & place["core"]
+    see = low & ~(empty | place["town"] | place["trees"] | (uniform_filter(dry, 5) > radar.TREES))
+    sees = round(float(see.sum() / max(1, low.sum())), 2)
+    if (calm := always & (dry < radar.WATER)).sum() > 50 and (shot[calm] < radar.MAYBE).mean() < radar.CALM:
+        return {"wind": True, "sees": sees, "km2": None, "drawn": None, "shared": None, "apart": None}, np.zeros_like(river)
+    wet = ((shot < radar.WATER) | ((shot < radar.MAYBE) & (dry - shot > radar.FELL))) & ~empty
+    spots, _ = label(wet | river, structure=ALL)
+    wet &= (np.bincount(spots.ravel()) > SPECK)[spots] & see
+    ours = np.isin(spots, np.unique(spots[river]))
     if cm is not None:
-        joined = lambda one: (np.isin(spots := label(one | place["river"], structure=np.ones((3, 3)))[0], np.unique(spots[place["river"]])) & (one | place["river"]))
-        drawn = joined((place["level"] <= cm) | (place["plain"] <= cm)) & ((place["level"] <= cm) | place["river"])
-        a, b = drawn & see, new & see
-        out |= {"drawn": round(float(a.sum() * CELL), 1), "real": round(float(b.sum() * CELL), 1), "both": round(float((a & b).sum() * CELL), 1)}
-    return out
+        ours |= np.minimum(place["level"], place["plain"]) <= cm + OFF
+    apart, wet = wet & ~ours, wet & ours
+    area = lambda one: round(float(one.sum() * CELL), 1)
+    if cm is None:
+        return {"wind": False, "sees": sees, "km2": area(wet), "drawn": None, "shared": None, "apart": area(apart)}, wet
+    way = label((place["level"] <= cm) | (place["plain"] <= cm) | river, structure=ALL)[0]
+    drawn = np.isin(way, np.unique(way[river])) & (place["level"] <= cm) & see
+    return {"wind": False, "sees": sees, "km2": area(wet), "drawn": area(drawn), "shared": area(wet & drawn), "apart": area(apart)}, wet
 
 
 def outline(wet: np.ndarray, frame: rasterio.Affine) -> str:
@@ -103,3 +130,66 @@ def outline(wet: np.ndarray, frame: rasterio.Affine) -> str:
     water = shapely.set_precision(shapely.simplify(smooth(water, 14 * METRE), 8 * METRE), 1e-5) if not water.is_empty else water
     rows = [] if water.is_empty else [[{"l": "seen"}, water.geom_type, packed(mapping(water), 1e-5)]]
     return json.dumps({"grid": 5, "packed": rows}, separators=(",", ":"))
+
+
+def look(folder: Path, link: psycopg.Connection, only: list[str]) -> None:
+    """Judges what passed since the last time, for each place, and puts it in the database."""
+    now = datetime.now(UTC).replace(tzinfo=None) - RIO
+    link.execute(f"create table if not exists passes ({TABLES['passes']})")
+    link.commit()
+    places = {path.stem: dict(np.load(path)) for path in sorted(folder.glob("*.npz")) if not only or path.stem in only}
+    kept, passes = dict(link.execute("select slug, max(at) from passes group by slug").fetchall()), found(now - timedelta(days=SPAN))
+    gauge, levels = dict(link.execute("select slug, gauge from places").fetchall()), {}
+    for code, at, cm in link.execute("select code, at, cm from readings where cm is not null and code = any(%s)", (list(gauge.values()),)):
+        levels.setdefault(code, []).append((at, cm))
+
+    def level(slug: str, at: datetime) -> float | None:
+        near = min(((abs(one - at), cm) for one, cm in levels.get(gauge[slug], [])), default=None)
+        return near[1] if near and near[0] <= NEAR else None
+
+    def one(slug: str) -> list[tuple]:
+        place, rows = places[slug], []
+        mine, flood, frame = over(place["box"], passes), float(place["flood"]), rasterio.Affine(*place["frame"])
+        for at, orbit, urls in [p for p in mine if slug not in kept or p[0] > kept[slug] + timedelta(minutes=10)][-2 if slug in kept else -1:]:
+            before = [urls for day, other, urls in mine if other == orbit and day < at - timedelta(days=1) and not ((cm := level(slug, day)) and cm > flood - radar.LOW)][-USUAL:]
+            if len(before) < 2:
+                continue
+            shot, *others = [picture(one, token, place["level"].shape, frame) for one in (urls, *before)]
+            if np.isnan(shot)[place["core"]].mean() < WHOLE:
+                told, wet = judge(place, shot, others, level(slug, at))
+                rows.append((slug, at.replace(microsecond=0), level(slug, at), *(told[k] for k in ("km2", "drawn", "shared", "apart", "sees", "wind")), outline(wet, frame)))
+        return rows
+
+    due = [s for s, place in places.items() if (mine := over(place["box"], passes)) and (s not in kept or mine[-1][0] > kept[s] + timedelta(minutes=10))]
+    token = radar.ask(radar.TOKEN)["token"] if due else ""
+    with ThreadPoolExecutor(6) as pool:
+        # One place that fails is asked again in the next run, and does not take the others with it.
+        for slug, job in [(s, pool.submit(one, s)) for s in due]:
+            try:
+                rows = job.result()
+            except (OSError, rasterio.errors.RasterioError) as wrong:
+                print(f"{slug}: {type(wrong).__name__}")
+                continue
+            for row in rows:
+                link.execute(f"insert into passes (slug, at, cm, km2, drawn, shared, apart, sees, wind, shape) values ({', '.join(['%s'] * 10)}) on conflict (slug, at) do nothing", row)
+                print(*row[:-1], f"{len(row[-1]) // 1000} kB", flush=True)
+            link.commit()
+    for slug, place in places.items():
+        link.execute("update passes set next = %s where slug = %s and at = (select max(at) from passes where slug = %s)", (coming(over(place["box"], passes), now), slug, slug))
+    link.execute("delete from passes where at < %s", (now - timedelta(days=KEPT),))
+    link.commit()
+    print(f"{len(passes)} images in {SPAN} days, {len(due)} places with a new one")
+
+
+def main(what: str, folder: Path, only: list[str]) -> None:
+    if what == "pack":
+        with ProcessPoolExecutor(6, mp_context=get_context("spawn")) as pool:
+            for job in [pool.submit(pack, s, folder) for s in SPOTS if not only or s in only]:
+                print(job.result(), flush=True)
+        return
+    with psycopg.connect(address(), connect_timeout=30) as link:
+        look(folder, link, only)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], Path(sys.argv[2]), sys.argv[3:])

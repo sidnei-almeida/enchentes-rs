@@ -25,7 +25,10 @@ export type Place = {
   attention: number | null; alert: number | null; flood: number; /** Who gives those levels. */ source: "SGB" | "PRESS"; /** Where the river stands on a common day. At Estrela a dam keeps it at 13 m. */ usual: number;
   hours: Hour[]; rain24: number | null; forecast: Forecast | null; /** When the last forecast was made, if it is too old to be shown. */ late?: number; /** The gauge or the forecast is late, and the place is shown by the last thing known all the same. */ old?: boolean; /** Gauges above whose water passes by here. */ feeds: string[];
   /** What each level reaches: from a study, or counted on the water drawn from the terrain. */ steps: Step[]; streets: Street[]; floods: Flood[]; scores: Partial<Record<Warning, Score>>;
+  /** The last time that the radar of the satellites passed over it. */ pass: Pass | null;
 };
+/** Water of a flood that the radar saw, in square kilometres, and what the map draws on the same ground at the level of that hour. `sees` is the share of that ground that it can judge. */
+export type Pass = { at: number; cm: number | null; km2: number | null; drawn: number | null; shared: number | null; /** Water on ground that the river does not get to at that level: from the rain, or let in for the rice. */ apart: number | null; sees: number; /** Waves hid the water. */ wind: boolean; next: number | null };
 /** A flood hour by hour from `begins`: what came and, where somebody was already forecasting, what had been said twelve hours before. */
 export type Film = { start: number; begins: number; /** The river has been back for three days. */ ended: boolean; came: (number | null)[]; middle: (number | null)[] | null; high: (number | null)[] | null };
 export type State = { read: number; places: Place[]; gauges: Gauge[] };
