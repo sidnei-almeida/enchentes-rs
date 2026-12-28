@@ -21,8 +21,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     metadataBase: new URL("https://flood-watch-rs.vercel.app"),
     title,
     description,
-    alternates: { canonical: "/", languages: { "pt-BR": "/pt", en: "/en" } },
-    openGraph: { title, description, url: "/", siteName: title, locale: t("pt_BR", "en_GB"), type: "website", images: [{ url: "/opengraph-image.jpg", width: 1200, height: 630, alt: t("Rio Grande do Sul em relevo, feito de fios brancos sobre preto, com uma mancha de inundação contornada em âmbar", "Rio Grande do Sul in relief, made of white threads on black, with a flooded area outlined in amber") }] },
+    // The plain address answers in Portuguese to whoever asks for no language, as search engines do, so English is found at its own.
+    alternates: { canonical: t("/", "/en"), languages: { "pt-BR": "/", en: "/en", "x-default": "/" } },
+    openGraph: { title, description, url: t("/", "/en"), siteName: title, locale: t("pt_BR", "en_GB"), type: "website", images: [{ url: "/opengraph-image.jpg", width: 1200, height: 630, alt: t("Rio Grande do Sul em relevo, feito de fios brancos sobre preto, com uma mancha de inundação contornada em âmbar", "Rio Grande do Sul in relief, made of white threads on black, with a flooded area outlined in amber") }] },
     twitter: { card: "summary_large_image" },
     // It is a study: whoever looks for help in a flood has to find the Defesa Civil first, and not this page.
     robots: { index: false },
