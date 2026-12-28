@@ -20,7 +20,7 @@ def told(folder, now=NOW, answers=()):
     return clock.turn(folder, now, lambda code, _: asked.append(code) or code in answers), asked
 
 
-CALM = {"1": ("none", 0), "2": ("none", 1)}
+CALM = {"1": ("none", 0), "2": ("none", 0)}
 
 
 @pytest.mark.parametrize(("made", "does"), [
@@ -51,6 +51,14 @@ def test_less_often_the_longer_it_lasts(tmp_path, silent, minute, asked):
     now = NOW + timedelta(minutes=minute)
     runs(tmp_path, (1, {"1": ("none", silent), "2": ("none", 0)}), now=now)
     assert told(tmp_path, now)[1] == (["1"] if asked else [])
+
+
+def test_after_a_run_that_got_nothing_a_few_are_asked(tmp_path):
+    many = {str(n): ("none", 1) for n in range(20)}
+    runs(tmp_path, (0.5, many))
+    does, asked = told(tmp_path)
+    assert (does, len(asked)) == ("skip", clock.FEW)
+    assert told(tmp_path, answers=(asked[0],))[0] == "now"
 
 
 def test_a_gauge_read_by_a_person_is_not_silent(tmp_path):
