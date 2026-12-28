@@ -1,5 +1,5 @@
-# Knocks every hour and starts `live` when it is time (pipeline/turn.py). The schedule of GitHub loses half of its hours, so each knock
-# leaves the next one set: the environment `hourly` holds a job for an hour without using a machine. The schedule only starts it again if it stops.
+# Knocks every half hour and starts `live` when it is time (pipeline/turn.py). The schedule of GitHub loses half of its hours, so each knock
+# leaves the next one set: the environment `knock` holds a job for half an hour without using a machine. The schedule only starts it again if it stops.
 name: clock
 on:
   schedule:
@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment:
-      name: hourly
+      name: knock
       deployment: false
     # A newer knock takes the place of the one that waits: there is never more than one chain.
     concurrency:
