@@ -306,7 +306,7 @@ export function StateMap({ pins: every, gauges, now, water, heat, chosen, lit, o
         {wet && <p>Água na construção: rasa<i className="depths" style={{ background: `linear-gradient(90deg, ${DEPTHS.map(([cm, c]) => `${c} ${cm / 6}%`).join(", ")})` }} />6 m ou mais{next !== null && ran && <><i className="hit may" />que a previsão alcança</>}</p>}
         {place && isWalled(place) && (wet || ran) && <p>Os diques não entram na conta: atrás deles, é a água que viria se falhassem.</p>}
         {!place && rivers && gauges.length > 0 && <p><s><Icon name="rising" /></s>Régua subindo<s><Icon name="falling" /></s>baixando<s className="rare"><Icon name="rising" /></s>muito acima do comum</p>}
-        {(place || rivers) && <p className="credit">OpenStreetMap, SGB, IPH-UFRGS, ANADEM, IBGE, Microsoft e Google</p>}
+        {(place || rivers) && <p className="credit">OpenStreetMap, SGB, IPH-UFRGS, ANADEM, IBGE, Copernicus, Microsoft e Google</p>}
       </div>
     </div>
   );

@@ -198,7 +198,7 @@ def main(only: list[str]) -> None:
     if only == ["fetch"]:
         return fetch()
     slugs = [s for s in SPOTS if (not only or s in only) and (OUT / s / "depth.webp").exists()]
-    with ProcessPoolExecutor(8, mp_context=get_context("spawn")) as pool:
+    with ProcessPoolExecutor(6, mp_context=get_context("spawn")) as pool:
         found = dict(pool.map(place, slugs))
     known = json.loads(TOWN.read_text()) if TOWN.exists() else {}
     TOWN.write_text(json.dumps(known | found, separators=(",", ":")) + "\n")

@@ -112,7 +112,7 @@ const studied = (place: Place) => drawnOf(place)?.guess
 function source(place: Place): string {
   const seen = seenOf(place), known = isRelief(place) || place.steps[0]?.source === "countryside";
   if (!known) return "Aqui não existe mapa oficial de alagamento por nível. A água é uma estimativa: o que os satélites viram em maio de 2024, preenchido pelo relevo. Por isso não digo quais ruas alagam.";
-  const checked = seen.radar ? `corrigida com ${seen.radar === 1 ? "uma cheia vista" : `${seen.radar} cheias vistas`} por radar nesta cidade${seen.may ? " e conferida com os satélites de maio de 2024" : ""}` : seen.may ? "conferida com os satélites de maio de 2024" : null;
+  const checked = seen.above ? `corrigida com ${seen.above} cheias vistas por satélite nesta cidade${seen.may ? " e conferida com os satélites de maio de 2024" : ""}` : seen.may ? "conferida com os satélites de maio de 2024" : null;
   return `Aqui não existe estudo oficial de onde a água chega. O mapa é uma estimativa pela altura do terreno${checked ? `, ${checked}` : ". Ainda não há imagem de satélite de uma cheia daqui que sirva para conferir"}. Serve para ter ideia do tamanho, não para dizer se uma casa alaga.`;
 }
 
@@ -159,7 +159,7 @@ export function Rise({ place, cm, towns, onMove, onNow, onClose }: { place: Plac
             <Others place={place} cm={cm} /></dl></Card>
           <Card title="Enchentes que chegaram aqui" note={`${came.length} de ${place.floods.length}`}>{came.length ? <Floods floods={came.slice(0, 7)} place={place} /> : <p className="hint">Nenhuma do registro chegou a este nível.</p>}</Card>
           <Card title="De onde vem esta água"><p className="hint">{official ? studied(place) : source(place)}</p>
-            <dl className="foot"><div className="pair"><Fact label="Estudo oficial">{official ? "existe" : "não existe"}</Fact>{!official && (isRelief(place) ? <Fact label="Cheias vistas por radar">{seen.radar || "nenhuma"}</Fact> : null)}<Fact label="Satélites de maio de 2024">{official || !isRelief(place) || seen.may ? "conferida" : "sem imagem"}</Fact></div></dl></Card>
+            <dl className="foot"><div className="pair"><Fact label="Estudo oficial">{official ? "existe" : "não existe"}</Fact>{!official && (isRelief(place) ? <Fact label="Corrigida por satélite">{seen.above ? `${seen.above} cheias` : "não"}</Fact> : null)}<Fact label="Satélites de maio de 2024">{official || !isRelief(place) || seen.may ? "conferida" : "sem imagem"}</Fact></div></dl></Card>
           <Card title="Conforme o rio sobe" note="clique num nível"><Levels place={place} cm={cm} onMove={onMove} /></Card>
           <Card title="Locais principais" className="spots"><Spots place={place} cm={cm} /></Card>
           {official && <Card title="Ruas alcançadas" note={near.length > STREETS ? `${near.length}, das últimas às primeiras` : String(near.length)} className="streets">{near.length ? <ul>{near.slice(0, near.length > STREETS ? STREETS - 1 : STREETS).map((s) => <li key={`${s.name}${s.bridge}`}><span>{s.bridge ? `Acesso da ponte, ${s.name}` : s.name}</span><em>{metres(s.level, false)}</em></li>)}{near.length > STREETS && <li className="more">e mais {near.length - STREETS + 1}, já com água antes</li>}</ul> : <p className="hint">Nenhuma rua com nome é alcançada neste nível.</p>}</Card>}

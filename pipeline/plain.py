@@ -50,6 +50,7 @@ STEP, MANY = 50, 12  # cm between levels, and how many levels at most before the
 SERVICES = {"school": "school", "kindergarten": "school", "college": "school", "university": "school", "hospital": "health", "clinic": "health", "doctors": "health", "fire_station": "fire", "police": "police"}
 PEAK_2024 = {"mucum": 2600, "encantado": 2314, "lajeado": 3367, "sao-sebastiao-do-cai": 1751, "montenegro": 1002, "porto-alegre": 537}  # where our own record stops short of it
 ALL = np.ones((3, 3))
+AS_IS = ("porto-alegre", "taquari")  # tried with each flood left out, the pictures lost real water there and drew the rest no better
 WHOLE = 0.6  # of the way to the end of what is worked out, up to where the flood is drawn as it is
 
 
@@ -112,7 +113,7 @@ def reached(slug: str, centres: np.ndarray, without: str | None = None) -> tuple
         held = np.where(raw <= first, raw + flood - first, np.where(raw < high, flood + ((raw - first) / (high - first)) ** BEND * (high - flood), raw))
     part = gaussian_filter(binary_dilation(town, ALL, 4).astype("float32"), 1.5)
     plain = raw + part * (held - raw)
-    seen = [one for one in radar.scenes(slug) if without != "all" and (without is None or not near(one[0], without))]
+    seen = [one for one in radar.scenes(slug) if without != "all" and slug not in AS_IS and (without is None or not near(one[0], without))]
     closing = ends(slug, river | (features.rasterize([shapely.buffer(one, 0.0002) for one in others], out_shape=grid.shape, transform=frame) > 0 if others else False), frame, levels(slug))
     level = radar.learn(plain, seen, part > 0, last(slug) if slug in EAST else None) + closing
     return level, river, frame, plain + closing
@@ -199,7 +200,7 @@ def exam_radar(slug: str) -> list[dict]:
     for day, cm, _, water, dark in seen:
         core = share_out(slug, plain.shape, frame) <= WHOLE
         see = ~dark & ~town & ~river & core
-        if see.sum() < 0.35 * core.sum() or (water & see).sum() * spot < 0.3 or all(near(day, one[0]) for one in seen):
+        if see.sum() < 0.07 * core.sum() or (water & see).sum() * spot < 0.3 or all(near(day, one[0]) for one in seen):
             continue
         level = reached(slug, built, day)[0]
         old, new, real = joined(plain <= cm, river) & see, wetted(level, plain, cm, river) & see, water & see
@@ -214,7 +215,7 @@ def place(slug: str) -> tuple[str, dict]:
     level, river, frame, plain = reached(slug, shapely.centroid(built))
     finer = lambda one: zoom(gaussian_filter(np.clip(one, -3000, 9000), 0.8), FINER, order=1)
     fine, bare, small = finer(level), finer(plain), frame * frame.scale(1 / FINER)
-    if radar.scenes(slug):
+    if (floods := radar.floods(one[0] for one in radar.scenes(slug))) >= radar.ENOUGH:
         level, way = radar.ditches(level, river, levels(slug))
         fine = np.minimum(finer(level), np.kron(way, np.ones((FINER, FINER), "float32")))
     wide = np.kron(river, np.ones((FINER, FINER), bool))
@@ -252,7 +253,7 @@ def place(slug: str) -> tuple[str, dict]:
     marks = first(shapely.buffer([s for s, _ in spots], 15 * METRE)) if spots else np.zeros(0, int)
     write(folder / "services.json", [(s, facts | {"l": int(cm)}) for (s, facts), cm in zip(spots, marks)])
     print(f"{slug}: {len(shapes)} levels, {int((wet > 0).sum())} buildings reached, {sum(p.stat().st_size for p in folder.glob('*.json')) // 1000} kB", flush=True)
-    return slug, {"from": slug, "levels": list(shapes), "guess": True, "seen": radar.floods(one[0] for one in radar.scenes(slug)), "may": slug in EAST}
+    return slug, {"from": slug, "levels": list(shapes), "guess": True, "seen": floods if floods >= radar.ENOUGH and slug not in AS_IS else 0, "may": slug in EAST}
 
 
 def as_drawn(slug: str) -> list:
@@ -297,7 +298,7 @@ def main(only: list[str]) -> None:
         slugs = [s for s in SPOTS if s not in PLACES and (not only or s in only)]
         found = dict(pool.map(place, slugs)) if slugs else {}
     if found:
-        DRAWN.write_text(json.dumps(json.loads(DRAWN.read_text()) | found, indent=1) + "\n")
+        DRAWN.write_text(json.dumps(json.loads(DRAWN.read_text()) | found, separators=(",", ":")) + "\n")
 
 
 if __name__ == "__main__":
