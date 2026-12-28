@@ -201,7 +201,7 @@ export function StateMap({ pins: every, gauges, now, water, heat, chosen, lit, o
     const m = map.current;
     if (!m || !ready) return;
     const put = (source: string, data: GeoJSON.FeatureCollection) => (m.getSource(source) as GeoJSONSource).setData(data);
-    if (!slug || slug !== there.current) goTo(m, place, gauges, picked, limits.current, some);
+    if (!slug || slug !== there.current) { goTo(m, place, gauges, picked, limits.current, some); if (picked.current && place && drawnOf(place)) land.current?.heading(picked.current); }
     there.current = slug;
     if (!place || !drawnOf(place)) { if (place) for (const one of ["streets", "built", "services"]) put(one, NOTHING); return; }
     let live = true;
