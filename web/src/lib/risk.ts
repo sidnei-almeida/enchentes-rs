@@ -37,6 +37,8 @@ export const held = (places: Place[], key: string): Place[] => { const is = key.
 export const speaks = (p: Place, now: number) => p.hours.length > 0 && now - p.hours.at(-1)![0] < 6 * HOUR;
 /** Whether its level can be shown: it spoke in the last hours, or whoever looks asked for the last reading, however old. */
 export const isFresh = (p: Place, now: number) => p.hours.length > 0 && (p.old || speaks(p, now));
+/** Readings older than this mean that a run was missed: the site then asks for them by itself (ana.ts). */
+export const OVERDUE = 2 * HOUR;
 /** The last time that any gauge spoke. */
 export const contactOf = (places: Place[]) => Math.max(0, ...places.map((p) => p.hours.at(-1)?.[0] ?? 0));
 /** Places and gauges by the last thing known of them. What is late is marked, and never passes for the river of now. */

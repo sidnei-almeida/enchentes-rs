@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ALL, BASINS, fits, gaugesOf, type Filter } from "@/lib/filter";
 import { lastSeen, momentsOf, paceAt, topOf } from "@/lib/film";
 import { ago, count, metres, momentOf, speedOf } from "@/lib/format";
-import { byLast, contactOf, drawnOf, gradeOf, GRADES, held, holds, hoursOf, isFresh, isStudied, lateOnes, levelAt, levelOf, MEANS, mostOf, muteOnes, NAMES, share, speaks, summary, waterAt, type Grade } from "@/lib/risk";
+import { byLast, contactOf, drawnOf, gradeOf, GRADES, held, holds, hoursOf, isFresh, isStudied, lateOnes, levelAt, levelOf, MEANS, mostOf, muteOnes, NAMES, OVERDUE, share, speaks, summary, waterAt, type Grade } from "@/lib/risk";
 import type { Film, Flood, Place, State } from "@/lib/types";
 import type { Pool } from "@/lib/water";
 import { Flow, Small } from "./Flow";
@@ -89,9 +89,11 @@ export function Dashboard({ first }: { first: State }) {
   // The clock runs here, so that an old reading is seen growing old even when nothing new comes. It starts at once and so does the first
   // question: the page itself may have been kept for hours, and it must not pass for the river of now.
   useEffect(() => {
-    const look = () => setNow(Date.now()), load = () => { fetch("/api/state").then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then((s: State) => { setState((old) => (s.read >= old.read ? s : old)); look(); }).catch(look); };
-    const tick = setInterval(look, 30_000), ask = setInterval(load, 300_000), start = setTimeout(() => { look(); load(); }, 0);
-    return () => { clearInterval(tick); clearInterval(ask); clearTimeout(start); };
+    let soon = 0;
+    // Overdue readings are being asked for behind the answer: half a minute later they are there.
+    const look = () => setNow(Date.now()), load = (again = true) => { fetch("/api/state").then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then((s: State) => { setState((old) => (s.read >= old.read ? s : old)); look(); if (again && s.read - contactOf(s.places) > OVERDUE) soon = window.setTimeout(() => load(false), 30_000); }).catch(look); };
+    const tick = setInterval(look, 30_000), ask = setInterval(() => load(), 300_000), start = setTimeout(() => { look(); load(); }, 0);
+    return () => { clearInterval(tick); clearInterval(ask); clearTimeout(start); clearTimeout(soon); };
   }, []);
 
   // With no gauge at all the board would be empty: it shows the last thing known of each place, and says so, unless whoever looks asks for now.
