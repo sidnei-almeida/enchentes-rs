@@ -2,15 +2,16 @@
 
 The terrain fills a flat plain like a bath. Sentinel-1 (Copernicus, free, no key) passes over the state every few days, day or night, and open
 water is dark to it. `gather` keeps the passes made with the river near or over its flood level, on the grid of the terrain. `learn` corrects
-the level at which each piece of ground gets wet. The radar does not see water between houses or under trees: there the terrain decides, so
+the level at which each piece of ground gets wet, with them and with the photos of pipeline/photo.py. The radar does not see water between houses or under trees: there the terrain decides, so
 the count of homes in town never falls because of it. `exam` judges each flood with a correction that never saw it: reports/metrics/radar.csv.
 Run: python -m pipeline.radar gather | exam [a place ...], and then pipeline.plain and pipeline.depth.
 """
 import json
 import sys
 import urllib.request
+from collections.abc import Iterable
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from multiprocessing import get_context
 
 import numpy as np
@@ -20,9 +21,9 @@ from rasterio.transform import array_bounds
 from rasterio.warp import Resampling, reproject, transform_bounds
 from rasterio.windows import from_bounds
 from scipy.ndimage import (
-    binary_closing,
-    binary_opening,
+    gaussian_filter,
     label,
+    map_coordinates,
     median_filter,
     minimum_filter,
     minimum_position,
@@ -35,7 +36,7 @@ from pipeline.around import SPOTS, box_of
 from pipeline.risk import ROOT
 from pipeline.state import PLACES as STATE
 
-SEEN = ROOT / "radar"
+SEEN, PHOTOS = ROOT / "radar", ROOT / "photo"
 SEARCH = "https://planetarycomputer.microsoft.com/api/stac/v1/search"
 TOKEN = "https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-rtc"
 WATER, MAYBE, FELL = -14.5, -12, 4  # dB: open water; water if it also got this much darker than on dry days
@@ -43,10 +44,10 @@ TREES, REEDS = -7.5, 3  # dB: woods and houses, where the radar is blind; bright
 UNDER, LOW, FLOODS, DRY = 60, 200, 4, 3  # cm under the flood level that still count; cm under it that a dry day needs; pictures of each
 CALM = 0.6  # share of the water of dry days that has to look like water: on a day of wind the radar sees waves and not a river
 HOURS = 12  # a field seen dry while the river climbs may still get wet: only the level held for these hours counts for dry land
-GAPS = 3  # pieces of ground of thirty metres: dry land narrower than twice this, between two waters, is taken as wet
+STEPS = ((12, 25, 0.02), (2, 50, 0.2))  # how far around it looks, in pieces of ground of thirty metres; cm between moves; how much a move costs
+APART, ENOUGH = 15, 2  # days between two floods; floods that are needed to correct the terrain
+FAR, MISS = 300, 1.5  # cm that the level can move at most; how much worse it is to miss water than to draw it on dry land
 PUDDLE = 30  # pieces of ground of thirty metres: less water than this, apart from the river, is not drawn
-HILL = 200  # cm over the river, by the terrain: water seen higher than this is a dam or a field full of rain
-LATE, FADE = 200, 300  # cm: how much later than the terrain says at most, and over how many it is forgotten above the highest flood seen
 
 
 def ask(url: str, body: dict | None = None) -> dict:
@@ -122,10 +123,13 @@ def gather(slug: str, code: str, token: str) -> str:
 
 
 def scenes(slug: str) -> list[tuple[str, float, float, np.ndarray, np.ndarray]]:
-    """Day, level, level held for hours, where there was water and where the radar cannot say."""
+    """Day, level, level held for hours, where there was water and where that day cannot say: the passes of the radar and the photos of
+    pipeline/photo.py. Trees hide the water from both, and a dam or a rice field that is full with the river low says nothing about it."""
+    shots = dict(np.load(path)) if (path := PHOTOS / f"{slug}.npz").exists() else {}
+    trees, full = shots.pop("trees", False), shots.pop("full", False)
+    found = [(name.split()[0], *map(float, name.split()[1:]), shot == 1, shot == 2) for name, shot in shots.items()]
     if not (path := SEEN / f"{slug}.npz").exists():
-        return []
-    found = []
+        return found
     for name, (shot, dry) in np.load(path).items():
         day, level, held = name.split()
         shot, dry = shot.astype("float32"), dry.astype("float32")
@@ -137,7 +141,7 @@ def scenes(slug: str) -> list[tuple[str, float, float, np.ndarray, np.ndarray]]:
             continue
         spots, _ = label(wet)
         wet &= np.bincount(spots.ravel())[spots] > 5
-        found.append((day, float(level), float(held), wet, empty | (uniform_filter(dry, 5) > TREES) | ((shot - dry > REEDS) & (dry > WATER))))
+        found.append((day, float(level), float(held), wet, empty | (uniform_filter(dry, 5) > TREES) | ((shot - dry > REEDS) & (dry > WATER)) | trees | (wet & full)))
     return found
 
 
@@ -172,29 +176,45 @@ def ditches(level: np.ndarray, river: np.ndarray, cms: list[int]) -> tuple[np.nd
     return np.minimum(out, way), way
 
 
+def floods(days: Iterable[str]) -> int:
+    """How many different floods: two pictures of the same fortnight are of one."""
+    days = sorted(date.fromisoformat(day) for day in days)
+    return sum(i == 0 or (day - days[i - 1]).days > APART for i, day in enumerate(days))
+
+
 def learn(level: np.ndarray, seen: list, town: np.ndarray, known: float | None = None) -> np.ndarray:
-    """Land seen under water gets wet at that level at the latest; land seen dry does not get wet before it. `known` is a flood so great and so
-    well checked that from it on the terrain is right as it is."""
-    if not seen:
-        return level
-    new = level.copy()
-    _, _, top, wide, dark = max(seen, key=lambda s: s[2])
-    see = ~dark & ~town
-    # How much later than the terrain says the water covered as much land as was seen.
-    order = np.sort(level[see])
-    late = float(np.clip(top - order[min(len(order) - 1, int((binary_closing(wide, iterations=GAPS) & see).sum()))], 0, LATE))
-    end = max(top + 50, known) if known else top + FADE
-    for _, _, cm, wet, dark in sorted(seen, key=lambda s: s[2]):
-        dry = ~binary_closing(wet, iterations=GAPS) & ~dark & ~town
-        new = np.where(dry & (level <= cm), np.maximum(new, np.maximum(cm + 5, level + late)), new)
-    above = see & (level > top)
-    new = np.where(above, level + late * np.clip(1 - (level - top) / (end - top), 0, 1), new)
-    if known:
-        new = np.where(level <= known, np.minimum(new, max(known, top + 5)), new)
-    for _, cm, _, wet, dark in sorted(seen, key=lambda s: -s[1]):
-        # A dam on the hills is dark to the radar too, and no river got there.
-        new = np.where(binary_opening(binary_closing(wet, iterations=2)) & ~dark & ~town & (new > cm) & (level < cm + HILL), cm, new)
-    return new
+    """The level at which each piece of ground gets wet, moved to where it errs the least against everything that was seen: first by the
+    region, as a slope that the coarse terrain got wrong, and then by the spot. One flood alone does not decide, and a flood that nobody saw
+    is drawn better this way than by copying the ones that were: tried with each flood left out. `known` is a flood so great and so well
+    checked that from it on the terrain is right as it is: over the highest flood seen the correction goes away until there."""
+    bare = level
+    for reach, moves, pull in STEPS if floods(one[0] for one in seen) >= ENOUGH else ():
+        level = np.where(town, level, level + shift(level, seen, town, reach, np.arange(-FAR, FAR + 1, moves), pull))
+    if known and level is not bare:
+        top = max(one[1] for one in seen)
+        level = bare + (level - bare) * np.clip((known - bare) / max(known - top, 1), 0, 1)
+        level = np.where(bare <= known, np.minimum(level, known), level)
+    return level
+
+
+def shift(level: np.ndarray, seen: list, town: np.ndarray, reach: int, moves: np.ndarray, pull: float) -> np.ndarray:
+    """How many cm to add to the level around each piece of ground. For each move it counts, in small blocks, the water that would be missed
+    and the dry land that would be drawn wet, and weighs them with the blocks around."""
+    side = max(2, reach // 2)
+    size, many = tuple(-(-n // side) for n in level.shape), len(moves)
+    block = np.add.outer(np.arange(level.shape[0]) // side * size[1], np.arange(level.shape[1]) // side)
+    missed, extra, looks = np.zeros((*size, many + 1)), np.zeros((*size, many + 1)), np.zeros(size)
+    for _, cm, held, wet, dark in seen:
+        see = ~dark & ~town
+        looks += np.bincount(block[see], minlength=looks.size).reshape(size)
+        for total, cells, height in ((missed, see & wet, cm), (extra, see & ~wet, held)):
+            total += np.bincount(block[cells] * (many + 1) + np.searchsorted(moves, height - level[cells], side="right"), minlength=total.size).reshape(total.shape)
+    around = lambda one: gaussian_filter(one, (reach / side, reach / side, 0)[: one.ndim], truncate=3)
+    wrong = around(np.cumsum(missed, 2)[..., :many] * MISS + extra.sum(2, keepdims=True) - np.cumsum(extra, 2)[..., :many])
+    wrong += np.abs(moves) / 100 * pull * np.maximum(around(looks), 0.2 * side**2)[..., None]
+    best = gaussian_filter(moves[wrong.argmin(2)].astype("float32"), reach / side / 2)
+    at = [np.clip((np.arange(n) + 0.5) / side - 0.5, 0, most - 1) for n, most in zip(level.shape, size, strict=True)]
+    return map_coordinates(best, np.meshgrid(*at, indexing="ij"), order=1)
 
 
 def main(what: str, only: list[str]) -> None:
@@ -206,12 +226,12 @@ def main(what: str, only: list[str]) -> None:
         return
     from pipeline.plain import exam_radar  # it draws with the correction of this file
 
-    with ProcessPoolExecutor(8, mp_context=get_context("spawn")) as pool:
-        table = pl.DataFrame([row for rows in pool.map(exam_radar, [s for s in SPOTS if (not only or s in only) and (SEEN / f"{s}.npz").exists()]) for row in rows])
+    with ProcessPoolExecutor(6, mp_context=get_context("spawn")) as pool:
+        table = pl.DataFrame([row for rows in pool.map(exam_radar, [s for s in SPOTS if (not only or s in only) and scenes(s)]) for row in rows])
     table.write_csv("reports/metrics/radar.csv")
-    short = table.group_by("place", maintain_order=True).agg(pl.col("days").first(), pl.col("alike_before", "alike", "times_before", "times").mean().round(2))
+    short = table.group_by("place", maintain_order=True).agg(pl.col("days").first(), pl.col("alike_before", "alike", "got_before", "got", "times_before", "times").mean().round(2))
     print("\n".join(" ".join(f"{v!s:>14}" for v in row) for row in [short.columns, *short.rows()]))
-    print(table.select(pl.col("alike_before", "alike", "times_before", "times").mean().round(3)).row(0), table.select(pl.col("times_before", "times").median()).row(0))
+    print(table.select(pl.col("alike_before", "alike", "got_before", "got").mean().round(3)).row(0), table.select(pl.col("times_before", "times").median()).row(0))
 
 
 if __name__ == "__main__":

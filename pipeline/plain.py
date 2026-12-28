@@ -81,7 +81,7 @@ def last(slug: str) -> int:
 
 def reached(slug: str, centres: np.ndarray, without: str | None = None) -> tuple[np.ndarray, np.ndarray, rasterio.Affine, np.ndarray]:
     """The level of the gauge at which each piece of ground gets wet, the river itself, and what the terrain alone would say.
-    `without` leaves out what the radar saw on a day, or on every day ("all")."""
+    `without` leaves out what was seen in a flood, given by one of its days, or in all of them ("all")."""
     spot = SPOTS[slug]
     with rasterio.open(ROOT / f"anadem/wide/{slug}.tif") as source:
         grid, frame = source.read(1), source.transform
@@ -112,7 +112,7 @@ def reached(slug: str, centres: np.ndarray, without: str | None = None) -> tuple
         held = np.where(raw <= first, raw + flood - first, np.where(raw < high, flood + ((raw - first) / (high - first)) ** BEND * (high - flood), raw))
     part = gaussian_filter(binary_dilation(town, ALL, 4).astype("float32"), 1.5)
     plain = raw + part * (held - raw)
-    seen = [one for one in radar.scenes(slug) if without != "all" and one[0] != without]
+    seen = [one for one in radar.scenes(slug) if without != "all" and (without is None or not near(one[0], without))]
     closing = ends(slug, river | (features.rasterize([shapely.buffer(one, 0.0002) for one in others], out_shape=grid.shape, transform=frame) > 0 if others else False), frame, levels(slug))
     level = radar.learn(plain, seen, part > 0, last(slug) if slug in EAST else None) + closing
     return level, river, frame, plain + closing
@@ -180,8 +180,14 @@ def exam(slug: str) -> list[dict]:
     return rows
 
 
+def near(one: str, other: str) -> bool:
+    """Two days of the same flood."""
+    return abs((date.fromisoformat(one) - date.fromisoformat(other)).days) <= radar.APART
+
+
 def exam_radar(slug: str) -> list[dict]:
-    """Each flood that the radar saw, against the water drawn without that day: how much is the same land, and how many times too large."""
+    """Each flood that was seen from above, against the water drawn without that flood: how much is the same land, how many times too large,
+    and the share of the real water that is drawn."""
     built, rows = shapely.centroid(buildings(slug)), []
     _, river, frame, plain = reached(slug, built, "all")
     seen = radar.scenes(slug)
@@ -191,12 +197,14 @@ def exam_radar(slug: str) -> list[dict]:
     spot = 0.0309 * 0.0269
     same = lambda a, b: round(float((a & b).sum() / max(1, (a | b).sum())), 3)
     for day, cm, _, water, dark in seen:
-        if len(seen) < 2:
+        core = share_out(slug, plain.shape, frame) <= WHOLE
+        see = ~dark & ~town & ~river & core
+        if see.sum() < 0.35 * core.sum() or (water & see).sum() * spot < 0.3 or all(near(day, one[0]) for one in seen):
             continue
-        see, level = ~dark & ~town & (share_out(slug, plain.shape, frame) <= WHOLE), reached(slug, built, day)[0]
+        level = reached(slug, built, day)[0]
         old, new, real = joined(plain <= cm, river) & see, wetted(level, plain, cm, river) & see, water & see
         rows.append({"place": slug, "day": day, "level": cm, "km2_seen": round(real.sum() * spot, 1), "km2_before": round(old.sum() * spot, 1), "km2": round(new.sum() * spot, 1), "alike_before": same(old, real), "alike": same(new, real),
-                     "times_before": round(float(old.sum() / max(1, real.sum())), 2), "times": round(float(new.sum() / max(1, real.sum())), 2), "days": len(seen)})
+                     "times_before": round(float(old.sum() / max(1, real.sum())), 2), "times": round(float(new.sum() / max(1, real.sum())), 2), "got_before": round(float((old & real).sum() / real.sum()), 3), "got": round(float((new & real).sum() / real.sum()), 3), "days": len(seen)})
     return rows
 
 
@@ -244,13 +252,7 @@ def place(slug: str) -> tuple[str, dict]:
     marks = first(shapely.buffer([s for s, _ in spots], 15 * METRE)) if spots else np.zeros(0, int)
     write(folder / "services.json", [(s, facts | {"l": int(cm)}) for (s, facts), cm in zip(spots, marks)])
     print(f"{slug}: {len(shapes)} levels, {int((wet > 0).sum())} buildings reached, {sum(p.stat().st_size for p in folder.glob('*.json')) // 1000} kB", flush=True)
-    return slug, {"from": slug, "levels": list(shapes), "guess": True, "seen": floods_seen(slug), "may": slug in EAST}
-
-
-def floods_seen(slug: str) -> int:
-    """How many different floods the radar saw there: two passes in the same fortnight are one."""
-    days = sorted(date.fromisoformat(one[0]) for one in radar.scenes(slug))
-    return sum(i == 0 or (day - days[i - 1]).days > 15 for i, day in enumerate(days))
+    return slug, {"from": slug, "levels": list(shapes), "guess": True, "seen": radar.floods(one[0] for one in radar.scenes(slug)), "may": slug in EAST}
 
 
 def as_drawn(slug: str) -> list:
@@ -285,7 +287,7 @@ EAST = ("santa-tereza", "mucum", "encantado", "lajeado", "sao-sebastiao-do-cai",
 def main(only: list[str]) -> None:
     if not only or "limits" in only:
         limits()
-    with ProcessPoolExecutor(10, mp_context=get_context("spawn")) as pool:
+    with ProcessPoolExecutor(6, mp_context=get_context("spawn")) as pool:
         if "exam" in only:
             table = pl.DataFrame([r for rows in pool.map(exam, EAST) for r in rows], infer_schema_length=None)
             table.write_csv("reports/metrics/plain.csv")
