@@ -273,11 +273,11 @@ export function StateMap({ pins: every, gauges, now, water, heat, chosen, lit, o
       {failed && <p className="nomap">Este navegador não conseguiu abrir o mapa. A lista ao lado e os números continuam valendo.</p>}
       {pins.map(({ place: p, grade, level: said }) => { const spot = spots[p.slug]; return holders[p.slug] && createPortal(
         <button
-          type="button" className={`pin ${grade} ${heat ? "told" : ""} ${stand && HOT.includes(grade) ? "hot" : ""} ${chosen === p.slug ? "chosen" : ""} ${lit === p.slug ? "lit" : ""}`}
+          type="button" className={`pin ${grade} ${p.old && warnings ? "old" : ""} ${heat ? "told" : ""} ${stand && HOT.includes(grade) ? "hot" : ""} ${chosen === p.slug ? "chosen" : ""} ${lit === p.slug ? "lit" : ""}`}
           aria-label={`${p.name}: ${NAMES[grade]}, ${said}`} aria-pressed={chosen === p.slug}
           onClick={(e) => { e.stopPropagation(); setOver(null); if (chosen === p.slug && map.current) goTo(map.current, p, gauges, picked, limits.current, null); else onChoose(p.slug); }} onPointerEnter={(e) => { onLit(p.slug); if (e.pointerType === "mouse" && warnings) point(p); }} onPointerLeave={() => { onLit(null); setOver(null); }} onFocus={() => onLit(p.slug)} onBlur={() => onLit(null)}
         >
-          {alarmed && HOT.includes(grade) && <><i className="ring" />{grade === "flood" && <i className="ring" />}</>}
+          {alarmed && !p.old && HOT.includes(grade) && <><i className="ring" />{grade === "flood" && <i className="ring" />}</>}
           <Sign grade={heat ? "none" : grade} />
           <span className={`tag ${spot ? "" : "away"}`} style={spot ? { transform: `translate(${spot.x}px, ${spot.y}px)` } : undefined}>
             <span className="said"><b>{p.name}</b>{(chosen === p.slug || grade === "blind" || (stand && HOT.includes(grade))) && said && <em>{said}</em>}</span>

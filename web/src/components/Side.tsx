@@ -2,7 +2,7 @@
 
 import { proofOf, SAID } from "@/lib/proof";
 import { ago, count, decimal, hourOf, metres, rate, span, speedOf } from "@/lib/format";
-import { alsoAt, drawnOf, gradeOf, homesAt, hoursOf, isFresh, isSpeaking, isRelief, isStudied, meansOf, mostOf, NAMES, seenOf, silence, stepAt } from "@/lib/risk";
+import { alsoAt, drawnOf, gradeOf, homesAt, hoursOf, isFresh, isSpeaking, isRelief, isStudied, meansOf, mostOf, NAMES, seenOf, silence, sinceOf, speaks, stepAt } from "@/lib/risk";
 import type { Flood, Gauge, Place, Warning } from "@/lib/types";
 import { Icon } from "./Icon";
 import { Badge } from "./Mark";
@@ -64,18 +64,18 @@ const Floods = ({ floods, place }: { floods: Flood[]; place: Place }) => {
 };
 
 export function Now({ place, gauges, now, towns, onClose }: { place: Place; gauges: Gauge[]; now: number; towns: Towns; onClose: () => void }) {
-  const next = place.forecast?.ahead ?? [], grade = gradeOf(place, now), last = place.hours.at(-1), f = place.forecast, most = mostOf(place), fresh = isFresh(place, now), before = last && place.hours.findLast(([at]) => at <= last[0] - 3 * HOUR);
+  const next = place.forecast?.ahead ?? [], grade = gradeOf(place, now), last = place.hours.at(-1), f = place.forecast, most = mostOf(place), fresh = isFresh(place, now), on = speaks(place, now), before = last && place.hours.findLast(([at]) => at <= last[0] - 3 * HOUR);
   const speed = last && before ? (last[1] - before[1]) / ((last[0] - before[0]) / HOUR) : null, over = last && fresh ? last[1] >= place.flood : false, great = [...place.floods].sort((a, b) => b.peak - a.peak);
   // The hours of the forecast count from when it was made, and the reader counts from now.
   const left = (h: number) => { const n = Math.round((f!.hour + h * HOUR - now) / HOUR); return n < 1 ? "menos de 1 h" : `${n} h`; };
   return (
     <>
-      <Who place={place} towns={towns} onClose={onClose} line={grade === "blind" ? silence(place, now) : meansOf(place, grade)}><Badge grade={grade} /></Who>
+      <Who place={place} towns={towns} onClose={onClose} line={grade === "blind" ? silence(place, now) : `${meansOf(place, grade)} ${sinceOf(place, now)}`.trim()}><Badge grade={grade} /></Who>
       <Scroll>
         <div className="cards town">
-          <Ruler place={place} cm={last?.[1] ?? null} name={fresh ? "Agora" : "Última leitura"} mute={!fresh} ahead={f ? [Math.min(...next.map((a) => a.cm)), most!] : null} />
-          <Card title="Rio agora">
-            <dl><Fact label={last ? `Leitura ${ago(now - last[0])}` : "A régua não está enviando leitura"} big note={speed !== null && fresh ? speedOf(speed) : undefined}>{last ? metres(last[1]) : "sem leitura"}</Fact></dl>
+          <Ruler place={place} cm={last?.[1] ?? null} name={on ? "Agora" : "Última leitura"} mute={!on} ahead={f ? [Math.min(...next.map((a) => a.cm)), most!] : null} />
+          <Card title={on ? "Rio agora" : "Rio na última leitura"}>
+            <dl><Fact label={last ? `Leitura ${ago(now - last[0])}` : "A régua não está enviando leitura"} big note={speed === null || !fresh ? undefined : on ? speedOf(speed) : `${speedOf(speed)}, na leitura`}>{last ? metres(last[1]) : "sem leitura"}</Fact></dl>
             <Pace hours={place.hours} />
             <dl className="foot">
               <div className="pair">
@@ -92,7 +92,7 @@ export function Now({ place, gauges, now, towns, onClose }: { place: Place; gaug
               {hoursOf(place) > 12 && <p className="hint">Em cheia, o rio passou do “pode chegar a” em cerca de 2 de cada 10 vezes.</p>}</> : <p className="hint">Não há previsão para este lugar agora.</p>}
           </Card>
           <Card title="Ao alcance da água">
-            {isStudied(place) ? <><Reach place={place} levels={[{ title: "Agora", cm: last && fresh ? last[1] : null }, { title: most === null ? "Na previsão" : `Se chegar a ${metres(most, false).replace(" ", "\u00a0")}`, cm: most }, ...(great.length ? [{ title: `Na maior, ${metres(great[0].peak, false).replace(" ", "\u00a0")}`, cm: great[0].peak }] : [])]} /><p className="hint">{isRelief(place) ? "Endereços do Censo 2022 na água estimada pelo relevo." : "Mostro o número mais alto: o provável é menor."}</p></> : <p className="hint">Ainda não há estudo de onde a água chega aqui.</p>}
+            {isStudied(place) ? <><Reach place={place} levels={[{ title: on ? "Agora" : "Na última leitura", cm: last && fresh ? last[1] : null }, { title: most === null ? "Na previsão" : `Se chegar a ${metres(most, false).replace(" ", "\u00a0")}`, cm: most }, ...(great.length ? [{ title: `Na maior, ${metres(great[0].peak, false).replace(" ", "\u00a0")}`, cm: great[0].peak }] : [])]} /><p className="hint">{isRelief(place) ? "Endereços do Censo 2022 na água estimada pelo relevo." : "Mostro o número mais alto: o provável é menor."}</p></> : <p className="hint">Ainda não há estudo de onde a água chega aqui.</p>}
           </Card>
           <Card title="Maiores enchentes aqui" note={place.floods.length ? `${place.floods.length} desde ${new Date(place.floods[0].start).getFullYear()}` : undefined}>{great.length ? <Floods floods={great.slice(0, 6)} place={place} /> : <p className="hint">Nenhuma enchente no registro desta régua.</p>}</Card>
           <Card title="Quanto cada aviso acerta aqui"><Record place={place} only={f?.warning} /></Card>

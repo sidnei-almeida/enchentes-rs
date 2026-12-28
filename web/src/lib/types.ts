@@ -17,12 +17,13 @@ export type Gauge = {
   code: string; name: string; river: string; town: string; lon: number; lat: number; last: Hour | null; speed: number | null;
   /** Levels that half, 90% and 99% of its readings stay under, and the highest, since a year. */
   marks: [number, number, number, number] | null; since: number;
+  /** It is silent, and shown by its last reading all the same. */ old?: boolean;
 };
 
 export type Place = {
   slug: string; name: string; gauge: string; river: string; basin: string; order: number; lon: number; lat: number;
   attention: number | null; alert: number | null; flood: number; /** Who gives those levels. */ source: "SGB" | "PRESS"; /** Where the river stands on a common day. At Estrela a dam keeps it at 13 m. */ usual: number;
-  hours: Hour[]; rain24: number | null; forecast: Forecast | null; /** When the last forecast was made, if it is too old to be shown. */ late?: number; /** Gauges above whose water passes by here. */ feeds: string[];
+  hours: Hour[]; rain24: number | null; forecast: Forecast | null; /** When the last forecast was made, if it is too old to be shown. */ late?: number; /** The gauge or the forecast is late, and the place is shown by the last thing known all the same. */ old?: boolean; /** Gauges above whose water passes by here. */ feeds: string[];
   /** What each level reaches: from a study, or counted on the water drawn from the terrain. */ steps: Step[]; streets: Street[]; floods: Flood[]; scores: Partial<Record<Warning, Score>>;
 };
 /** A flood hour by hour from `begins`: what came and, where somebody was already forecasting, what had been said twelve hours before. */

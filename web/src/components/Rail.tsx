@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { BASINS, find, nearTo, fits, type Filter } from "@/lib/filter";
-import { ago, hourOf } from "@/lib/format";
-import { GRADES, isFresh, levelOf, MEANS, NAMES, speedOfPlace, type Grade } from "@/lib/risk";
+import { ago, hourOf, metres } from "@/lib/format";
+import { GRADES, levelOf, MEANS, NAMES, speaks, speedOfPlace, type Grade } from "@/lib/risk";
 import type { Place } from "@/lib/types";
 import { Name } from "./Emblem";
 import { Icon } from "./Icon";
@@ -27,7 +27,7 @@ export function Rail({ view, places, grades, filter, now, made, chosen, lit, onO
     const speed = speedOfPlace(p), grade = grades[p.slug];
     return (
       <button key={p.slug} type="button" className={`row ${grade} ${chosen?.slug === p.slug ? "chosen" : ""} ${lit === p.slug ? "lit" : ""}`} aria-pressed={chosen?.slug === p.slug} onClick={() => take(p.slug)} onPointerEnter={() => onLit(p.slug)} onPointerLeave={() => onLit(null)}>
-        <Sign grade={grade} /><b>{p.name}</b><em>{isFresh(p, now) || !p.hours.length ? levelOf(p, now) : "atrasada"}{isFresh(p, now) && speed !== null && speed >= 1.5 && <Icon name="up" />}</em>
+        <Sign grade={grade} /><b>{p.name}</b><em className={speaks(p, now) ? "" : "late"}>{speaks(p, now) || !p.hours.length ? levelOf(p, now) : p.old ? metres(p.hours.at(-1)![1]) : ago(now - p.hours.at(-1)![0])}{speaks(p, now) && speed !== null && speed >= 1.5 && <Icon name="up" />}</em>
       </button>
     );
   };

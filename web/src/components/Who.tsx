@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { BASINS } from "@/lib/filter";
-import { isFresh, levelOf, type Grade } from "@/lib/risk";
+import { ago, metres } from "@/lib/format";
+import { levelOf, speaks, type Grade } from "@/lib/risk";
 import type { Place } from "@/lib/types";
 import { Icon } from "./Icon";
 import { Sign } from "./Mark";
@@ -34,7 +35,7 @@ export function Who({ place, line, towns, turn, onClose, children }: { place: Pl
         <div className="all-towns">
           {Object.entries(BASINS).map(([basin, title]) => { const some = all.filter((p) => p.basin === basin); return some.length > 0 && (
             <section key={basin}><h4>{title}</h4>
-              {some.map((p) => <button key={p.slug} type="button" className={`row ${grades[p.slug]} ${p.slug === place.slug ? "chosen" : ""}`} onClick={() => take(p)} onPointerEnter={() => onLit(p.slug)} onPointerLeave={() => onLit(null)}><Sign grade={grades[p.slug]} /><b>{p.name}</b><em>{isFresh(p, now) || !p.hours.length ? levelOf(p, now) : "atrasada"}</em></button>)}
+              {some.map((p) => <button key={p.slug} type="button" className={`row ${grades[p.slug]} ${p.slug === place.slug ? "chosen" : ""}`} onClick={() => take(p)} onPointerEnter={() => onLit(p.slug)} onPointerLeave={() => onLit(null)}><Sign grade={grades[p.slug]} /><b>{p.name}</b><em className={speaks(p, now) ? "" : "late"}>{speaks(p, now) || !p.hours.length ? levelOf(p, now) : p.old ? metres(p.hours.at(-1)![1]) : ago(now - p.hours.at(-1)![0])}</em></button>)}
             </section>
           ); })}
         </div>

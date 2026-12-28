@@ -1,9 +1,10 @@
 "use client";
 
-import { count, decimal, metres, signed } from "@/lib/format";
-import { gradeOf, isFresh, isSpeaking, mostOf, rareOf, share, stepAt } from "@/lib/risk";
+import { ago, count, decimal, metres, momentOf, signed } from "@/lib/format";
+import { contactOf, gradeOf, isFresh, isSpeaking, mostOf, rareOf, share, speaks, stepAt } from "@/lib/risk";
 import type { Gauge, Place } from "@/lib/types";
-import { Card, Scroll } from "./ui";
+import { Icon } from "./Icon";
+import { Card, Fact, Scroll } from "./ui";
 
 type Rows = { places: Place[]; now: number; onChoose: (slug: string) => void; onLit: (slug: string | null) => void };
 /** A row about a town answers like the town on the map does. */
@@ -22,9 +23,9 @@ function Ahead({ places, now, onChoose, onLit }: Rows) {
     <Card title="Quando pode passar da inundação">
       {!rows.length && <p className="hint">Nenhuma régua deste filtro com leitura recente.</p>}
       {rows.length > 0 && <div className="when" style={{ "--rows": rows.length + 1 } as React.CSSProperties}>
-        <p><span /><em>agora<b>24 h</b><b>48 h</b></em></p>
+        <p><span /><em>{places.every((p) => p.old) ? "hoje" : "agora"}<b>24 h</b><b>48 h</b></em></p>
         {rows.map(({ p, can, will, end }) => (
-          <Town key={p.slug} place={p} onChoose={onChoose} onLit={onLit}><div><s style={{ width: at(end) }} />{can && <i className="can" style={{ left: at(can[0]), right: `calc(100% - ${at(can[1])})` }} />}{will && <i className="will" style={{ left: at(will[0]), right: `calc(100% - ${at(will[1])})` }} />}</div><em className={can ? "" : "no"}>{!can ? "não passa" : can[0] < 0.5 ? "agora" : `em ${count(can[0])} h`}</em></Town>
+          <Town key={p.slug} place={p} onChoose={onChoose} onLit={onLit}><div><s style={{ width: at(end) }} />{can && <i className="can" style={{ left: at(can[0]), right: `calc(100% - ${at(can[1])})` }} />}{will && <i className="will" style={{ left: at(will[0]), right: `calc(100% - ${at(will[1])})` }} />}</div><em className={can ? "" : "no"}>{!can ? "não passa" : can[0] < 0.5 ? (speaks(p, now) ? "agora" : "na leitura") : `em ${count(can[0])} h`}</em></Town>
         ))}
       </div>}
       {rows.length > 0 && <p className="lines">{near.length > 0 && <><i className="will" />provável<i className="can" />pode</>}<i className="till" />até onde a previsão olha</p>}
@@ -46,7 +47,7 @@ function Room({ places, now, onChoose, onLit }: Rows) {
           </Town>
         ); })}
       </div>
-      {places.length > 0 && <p className="lines"><i className="dot" />agora<i className="high" />onde pode chegar<i className="flood" />nível de inundação</p>}
+      {places.length > 0 && <p className="lines"><i className="dot" />{places.every((p) => p.old) ? "última leitura" : "agora"}<i className="high" />onde pode chegar<i className="flood" />nível de inundação</p>}
     </Card>
   );
 }
@@ -54,15 +55,16 @@ function Room({ places, now, onChoose, onLit }: Rows) {
 /** What the water reaches: now, if the river gets as high as it may, and what the greatest flood of each town had reached, which is the whole of its line. */
 function Reached({ places, now, onChoose, onLit }: Rows) {
   const homes = (p: Place, cm: number) => (cm >= p.flood ? (stepAt(p, cm)?.homeHigh ?? 0) : 0);
-  const rows = places.filter((p) => p.steps.length && p.floods.length).map((p) => { const last = isFresh(p, now) ? p.hours.at(-1)![1] : 0, is = homes(p, last), may = homes(p, Math.max(last, mostOf(p) ?? 0)); return { p, is, may, great: homes(p, Math.max(...p.floods.map((f) => f.peak))) }; }).sort((a, b) => b.may - a.may || b.great - a.great).slice(0, 8);
+  const rows = places.filter((p) => p.steps.length && p.floods.length).map((p) => { const last = isFresh(p, now) ? p.hours.at(-1)![1] : null, most = mostOf(p), is = last === null ? null : homes(p, last), may = last === null && most === null ? null : homes(p, Math.max(last ?? 0, most ?? 0)); return { p, is, may, great: homes(p, Math.max(...p.floods.map((f) => f.peak))) }; }).sort((a, b) => (b.may ?? 0) - (a.may ?? 0) || b.great - a.great).slice(0, 8);
+  const then = rows.length > 0 && rows.every((r) => r.p.old) ? "leitura" : "agora", told = (n: number | null) => (n === null ? "—" : count(n));
   return (
     <Card title="Casas ao alcance da água" note="até">
       {!rows.length && <p className="hint">Ainda não há estudo de onde a água chega nas cidades deste filtro.</p>}
       {rows.length > 0 && <div className="reached" style={{ "--rows": rows.length + 1 } as React.CSSProperties}>
-        <p><span /><em>agora</em><em>previsão</em><em>recorde</em></p>
-        {rows.map(({ p, is, may, great }) => { const most = Math.max(1, great, may); return <Town key={p.slug} place={p} onChoose={onChoose} onLit={onLit}><div>{may > 0 && <i className="can" style={{ width: `${(may / most) * 100}%` }} />}{is > 0 && <i className="will" style={{ width: `${(is / most) * 100}%` }} />}</div><em className={is ? "may" : "no"}>{count(is)}</em><em className={may ? "may" : "no"}>{count(may)}</em><em>{count(great)}</em></Town>; })}
+        <p><span /><em>{then}</em><em>previsão</em><em>recorde</em></p>
+        {rows.map(({ p, is, may, great }) => { const most = Math.max(1, great, may ?? 0); return <Town key={p.slug} place={p} onChoose={onChoose} onLit={onLit}><div>{may !== null && may > 0 && <i className="can" style={{ width: `${(may / most) * 100}%` }} />}{is !== null && is > 0 && <i className="will" style={{ width: `${(is / most) * 100}%` }} />}</div><em className={is ? "may" : "no"}>{told(is)}</em><em className={may ? "may" : "no"}>{told(may)}</em><em>{count(great)}</em></Town>; })}
       </div>}
-      {rows.length > 0 && <p className="lines"><i className="will" />agora<i className="can" />na previsão<i className="till" />na maior enchente</p>}
+      {rows.length > 0 && <p className="lines"><i className="will" />{then === "agora" ? "agora" : "na última leitura"}<i className="can" />na previsão<i className="till" />na maior enchente</p>}
     </Card>
   );
 }
@@ -74,8 +76,9 @@ const once = (all: Gauge[]) => all.filter((g, i) => all.findIndex((o) => o.name 
 function Moving({ gauges, now }: { gauges: Gauge[]; now: number }) {
   const all = gauges.filter((g) => isSpeaking(g, now) && g.speed !== null), up = all.filter((g) => g.speed! >= 1.5), low = all.filter((g) => g.speed! <= -1.5), still = all.length - up.length - low.length;
   const shown = [...once([...up].sort((a, b) => b.speed! - a.speed!)).slice(0, 4), ...once([...low].sort((a, b) => a.speed! - b.speed!)).slice(0, 2).reverse()], most = Math.max(5, ...shown.map((g) => Math.abs(g.speed!)));
+  if (!all.length) return <Card title="Rios subindo e baixando"><p className="hint">Nenhuma régua com leitura recente.</p></Card>;
   return (
-    <Card title="Rios subindo e baixando agora">
+    <Card title={all.every((g) => g.old) ? "Rios subindo e baixando na última leitura" : "Rios subindo e baixando agora"}>
       <p className="three"><span><b>{up.length}</b>subindo</span><span><b>{still}</b>parados</span><span><b>{low.length}</b>baixando</span></p>
       <div className="moving" style={{ "--rows": shown.length } as React.CSSProperties}>
         {shown.map((g) => <div key={g.code} className={g.speed! > 0 ? "up" : "down"}><span>{g.town}</span><div><i style={{ width: `${(Math.abs(g.speed!) / most) * 50}%` }} /></div><em>{g.speed! > 0 ? "+" : "−"}{count(Math.abs(g.speed!))} cm/h</em></div>)}
@@ -84,11 +87,12 @@ function Moving({ gauges, now }: { gauges: Gauge[]; now: number }) {
   );
 }
 
-function Rain({ places, onChoose, onLit }: Omit<Rows, "now">) {
-  const wet = places.filter((p) => (p.rain24 ?? 0) >= 1).sort((a, b) => b.rain24! - a.rain24!), one = wet.filter((p, i) => wet.findIndex((q) => q.gauge === p.gauge) === i).slice(0, 8), most = Math.max(20, ...one.map((p) => p.rain24!));
+function Rain({ places, now, onChoose, onLit }: Rows) {
+  // The sum of a silent gauge lacks the hours of its silence.
+  const heard = places.filter((p) => speaks(p, now)), wet = heard.filter((p) => (p.rain24 ?? 0) >= 1).sort((a, b) => b.rain24! - a.rain24!), one = wet.filter((p, i) => wet.findIndex((q) => q.gauge === p.gauge) === i).slice(0, 8), most = Math.max(20, ...one.map((p) => p.rain24!));
   return (
     <Card title="Chuva nas últimas 24 horas">
-      {one.length === 0 ? <p className="hint">Nenhuma destas réguas mediu chuva.</p> : <div className="rain" style={{ "--rows": one.length } as React.CSSProperties}>{one.map((p) => <Town key={p.slug} place={p} onChoose={onChoose} onLit={onLit}><div><i style={{ width: `${(p.rain24! / most) * 100}%` }} /></div><em>{decimal(p.rain24!)} mm</em></Town>)}</div>}
+      {one.length === 0 ? <p className="hint">{heard.length ? "Nenhuma destas réguas mediu chuva." : "Nenhuma régua com medida recente de chuva."}</p> : <div className="rain" style={{ "--rows": one.length } as React.CSSProperties}>{one.map((p) => <Town key={p.slug} place={p} onChoose={onChoose} onLit={onLit}><div><i style={{ width: `${(p.rain24! / most) * 100}%` }} /></div><em>{decimal(p.rain24!)} mm</em></Town>)}</div>}
     </Card>
   );
 }
@@ -97,17 +101,33 @@ function Rain({ places, onChoose, onLit }: Omit<Rows, "now">) {
 function Rare({ gauges, now }: { gauges: Gauge[]; now: number }) {
   const all = gauges.filter((g) => isSpeaking(g, now) && g.marks), way = (g: Gauge) => (g.last![1] - g.marks![0]) / Math.max(1, g.marks![3] - g.marks![0]), high = all.filter((g) => rareOf(g) === 2).sort((a, b) => way(b) - way(a)), once = high.filter((g, i) => high.findIndex((h) => h.town === g.town) === i);
   return (
-    <Card title="Mais altos que o comum" note={`${high.length} de ${all.length} réguas`}>
-      {!high.length && <p className="hint">Nenhuma régua está acima de 99% das leituras dela.</p>}
+    <Card title="Mais altos que o comum" note={all.length ? `${high.length} de ${all.length} réguas` : undefined}>
+      {!high.length && <p className="hint">{all.length ? "Nenhuma régua está acima de 99% das leituras dela." : "Nenhuma régua com leitura recente."}</p>}
       <div className="rare" style={{ "--rows": Math.min(8, once.length) } as React.CSSProperties}>{once.slice(0, 8).map((g) => <div key={g.code}><span>{g.town}</span><div><i style={{ width: `${Math.min(100, way(g) * 100)}%` }} /></div><em>{signed(g.last![1] - g.marks![0])}</em></div>)}</div>
       {high.length > 0 && <p className="lines"><i className="wet" />acima do comum<i className="end" />recorde da régua</p>}
     </Card>
   );
 }
 
+/** No gauge answers: one thing said once, instead of six empty cards. */
+function Silent({ places, now, onLast }: { places: Place[]; now: number; onLast: () => void }) {
+  const last = contactOf(places), made = Math.max(0, ...places.map((p) => p.forecast?.made ?? p.late ?? 0));
+  return (
+    <div className="cards silent"><Card wide title="Sem leitura recente">
+      <p>O nível de agora não é conhecido, e isso não quer dizer que está seguro. O painel procura as réguas de novo a cada hora e volta sozinho quando elas responderem.</p>
+      <dl>
+        {last > 0 && <Fact label="Última leitura" note={ago(now - last)}>{momentOf(last)}</Fact>}
+        {made > 0 && <Fact label="Última previsão" note={ago(now - made)}>{momentOf(made)}</Fact>}
+      </dl>
+      {last > 0 && <button type="button" className="play" onClick={onLast}><Icon name="past" />Ver a última leitura</button>}
+    </Card></div>
+  );
+}
+
 /** Nothing chosen: the state, or the river of the filter, in cards that are all in sight. */
-export function Overview({ places, gauges, now, onChoose, onLit }: Rows & { gauges: Gauge[] }) {
+export function Overview({ places, gauges, now, onChoose, onLit, onLast }: Rows & { gauges: Gauge[]; onLast: () => void }) {
   const near = (p: Place) => share(p, Math.max(mostOf(p) ?? 0, p.hours.at(-1)?.[1] ?? 0)), known = places.filter((p) => isFresh(p, now)).sort((a, b) => near(b) - near(a)), once = known.filter((p, i) => known.findIndex((q) => q.gauge === p.gauge) === i), own = { now, onChoose, onLit };
+  if (!known.length && places.length) return <Silent places={places} now={now} onLast={onLast} />;
   return (
     <Scroll>
       <div className="cards state">
@@ -115,7 +135,7 @@ export function Overview({ places, gauges, now, onChoose, onLit }: Rows & { gaug
         <Room places={once.slice(0, 8)} {...own} />
         <Reached places={places} {...own} />
         <Moving gauges={gauges} now={now} />
-        <Rain places={places} onChoose={onChoose} onLit={onLit} />
+        <Rain places={places} {...own} />
         <Rare gauges={gauges} now={now} />
       </div>
     </Scroll>
