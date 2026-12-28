@@ -18,6 +18,7 @@ from pipeline.gauges import fetch
 USUAL, WARNED = timedelta(hours=2, minutes=45), timedelta(minutes=50)  # with some slack: the knocks are not on the minute
 JUST = timedelta(minutes=20)
 SILENT, OFTEN, GONE = 2.5, 6, 24  # hours: a silence that is strange; asked at every knock until; a broken gauge from then on
+MOST, FEW = 0.6, 4  # of the gauges old together: the run failed; how many are asked then
 BY_HAND = ("74100000", "75900000")  # Iraí and Itaqui: read by a person a few times a day
 
 
@@ -45,9 +46,12 @@ def turn(log: Path, now: datetime, ask=heard) -> str:
     last = said.with_columns(newest=pl.col("made").max().over("kind")).group_by("code").agg(pl.all().last()).with_columns(spoke=pl.col("hour") - pl.duration(hours="last_seen_h"))
     if since >= WARNED and (last["level"] != "none").any():
         return "run"
-    silent = last.filter(~pl.col("code").is_in(BY_HAND), pl.col("last_seen_h").ge(SILENT) | pl.col("made").lt(pl.col("newest") - timedelta(hours=1)))
+    # When most of them are old together it was the run that failed, as when ANA does not answer: a few of them tell when it is back.
+    machines = last.filter(~pl.col("code").is_in(BY_HAND))
+    failed = bool(machines.height) and (machines["last_seen_h"] >= 1).mean() > MOST
+    silent = machines if failed else machines.filter(pl.col("last_seen_h").ge(SILENT) | pl.col("made").lt(pl.col("newest") - timedelta(hours=1)))
     age = (pl.lit(now) - pl.col("spoke")).dt.total_minutes() / 60
-    due = silent.filter(age.ge(SILENT), age.lt(OFTEN if now.minute >= 30 else GONE))
+    due = silent.sort("code")[:: max(1, silent.height // FEW)][:FEW] if failed else silent.filter(age.ge(SILENT), age.lt(OFTEN if now.minute >= 30 else GONE))
     with ThreadPoolExecutor(2) as pool:
         back = list(pool.map(ask, due["code"], due["spoke"]))
     print(f"{silent.height} silent, {due.height} asked, {sum(back)} back", file=sys.stderr)
