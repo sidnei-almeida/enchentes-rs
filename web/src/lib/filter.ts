@@ -1,4 +1,5 @@
 import { cityOf, type Grade } from "./risk";
+import { each } from "./say";
 import TOWNS from "./towns.json";
 import type { Gauge, Place } from "./types";
 
@@ -6,7 +7,8 @@ import type { Gauge, Place } from "./types";
 export type Filter = { basin: string | null; grade: Grade | null };
 export const ALL: Filter = { basin: null, grade: null };
 /** Down the state from the north-west; the two valleys that have a study first. */
-export const BASINS: Record<string, string> = { Taquari: "Vale do Taquari", "Caí": "Vale do Caí", Uruguai: "Rio Uruguai", "Ibicuí": "Bacia do Ibicuí", "Quaraí": "Rio Quaraí", "Jacuí": "Rio Jacuí", Sinos: "Rio dos Sinos", "Gravataí": "Rio Gravataí", "Guaíba": "Guaíba" };
+export const BASINS = ["Taquari", "Caí", "Uruguai", "Ibicuí", "Quaraí", "Jacuí", "Sinos", "Gravataí", "Guaíba"];
+export const basinsOf = each(({ t }): Record<string, string> => ({ Taquari: t("Vale do Taquari", "Taquari Valley"), "Caí": t("Vale do Caí", "Caí Valley"), Uruguai: t("Rio Uruguai", "Uruguay River"), "Ibicuí": t("Bacia do Ibicuí", "Ibicuí Basin"), "Quaraí": t("Rio Quaraí", "Quaraí River"), "Jacuí": t("Rio Jacuí", "Jacuí River"), Sinos: t("Rio dos Sinos", "Sinos River"), "Gravataí": t("Rio Gravataí", "Gravataí River"), "Guaíba": t("Guaíba", "Guaíba") }));
 
 export const fits = (p: Place, grades: Record<string, Grade>, { basin, grade }: Filter) => (!basin || p.basin === basin) && (!grade || grades[p.slug] === grade);
 

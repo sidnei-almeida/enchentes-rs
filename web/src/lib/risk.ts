@@ -1,30 +1,32 @@
 import DRAWN from "./drawn.json";
-import { ago, decimal, metres } from "./format";
+import { each, type Say } from "./say";
 import TOWN from "./town.json";
 import type { Forecast, Gauge, Hour, Pass, Place, Step, Warning } from "./types";
 
 const HOUR = 3_600_000;
 export type Grade = "flood" | Warning | "blind";
 export const GRADES: Grade[] = ["flood", "alarm", "attention", "observation", "blind", "none"];
-export const NAMES: Record<Grade, string> = { flood: "Inundação", alarm: "Alarme", attention: "Atenção", observation: "Observação", blind: "Sem leitura", none: "Sem aviso" };
-export const MEANS: Record<Grade, string> = {
-  flood: "O rio já passou do nível de inundação.",
-  alarm: "O rio deve passar do nível de inundação.",
-  attention: "O rio pode passar do nível de inundação.",
-  observation: "O rio passou do nível de alerta, ou há temporal previsto por perto.",
-  blind: "A régua ou a previsão está atrasada. Não dá para dizer que está seguro.",
-  none: "O rio está baixo e a previsão não chega ao nível de inundação.",
-};
+export const namesOf = each(({ t }): Record<Grade, string> => ({ flood: t("Inundação", "Flooding"), alarm: t("Alarme", "Alarm"), attention: t("Atenção", "Attention"), observation: t("Observação", "Watch"), blind: t("Sem leitura", "No reading"), none: t("Sem aviso", "No warning") }));
+export const sensesOf = each(({ t }): Record<Grade, string> => ({
+  flood: t("O rio já passou do nível de inundação.", "The river is already above its flood level."),
+  alarm: t("O rio deve passar do nível de inundação.", "The river is expected to pass its flood level."),
+  attention: t("O rio pode passar do nível de inundação.", "The river may pass its flood level."),
+  observation: t("O rio passou do nível de alerta, ou há temporal previsto por perto.", "The river is above its alert level, or a storm is forecast nearby."),
+  blind: t("A régua ou a previsão está atrasada. Não dá para dizer que está seguro.", "The gauge or the forecast is late. That does not mean it is safe."),
+  none: t("O rio está baixo e a previsão não chega ao nível de inundação.", "The river is low and the forecast does not reach the flood level."),
+}));
 /** How far the forecast of a place looks: 12 hours or two days. */
 export const hoursOf = (p: Place) => p.forecast?.ahead.at(-1)?.h ?? 12;
 /** The same for one place, with its own hours and the reason. */
-export function meansOf(p: Place, grade: Grade): string {
-  const soon = `nas próximas ${hoursOf(p)} horas`, last = p.hours.at(-1)?.[1] ?? 0;
-  if (grade === "alarm") return `O rio deve passar do nível de inundação ${soon}.`;
-  if (grade === "attention") return `O rio pode passar do nível de inundação ${soon}.`;
-  if (grade === "observation") return p.forecast?.warning === "observation" ? "Há temporal previsto por perto. Se cair nesta bacia, o rio pode inundar." : `O rio está acima do nível de alerta, ${metres(p.alert!)}. A previsão não chega à inundação ${soon}.`;
-  if (grade === "none") return p.attention && last >= p.attention ? `O rio está acima do nível de atenção, ${metres(p.attention)}, e a previsão não chega à inundação ${soon}.` : `A previsão não passa do nível de inundação ${soon}.`;
-  return MEANS[grade];
+export function meansOf(s: Say, p: Place, grade: Grade): string {
+  const { t, metres } = s, soon = t(`nas próximas ${hoursOf(p)} horas`, `in the next ${hoursOf(p)} hours`), last = p.hours.at(-1)?.[1] ?? 0;
+  if (grade === "alarm") return t(`O rio deve passar do nível de inundação ${soon}.`, `The river is expected to pass its flood level ${soon}.`);
+  if (grade === "attention") return t(`O rio pode passar do nível de inundação ${soon}.`, `The river may pass its flood level ${soon}.`);
+  if (grade === "observation") return p.forecast?.warning === "observation" ? t("Há temporal previsto por perto. Se cair nesta bacia, o rio pode inundar.", "A storm is forecast nearby. If it falls on this basin, the river may flood.")
+    : t(`O rio está acima do nível de alerta, ${metres(p.alert!)}. A previsão não chega à inundação ${soon}.`, `The river is above its alert level, ${metres(p.alert!)}. The forecast does not reach the flood level ${soon}.`);
+  if (grade === "none") return p.attention && last >= p.attention ? t(`O rio está acima do nível de atenção, ${metres(p.attention)}, e a previsão não chega à inundação ${soon}.`, `The river is above its attention level, ${metres(p.attention)}, and the forecast does not reach the flood level ${soon}.`)
+    : t(`A previsão não passa do nível de inundação ${soon}.`, `The forecast does not pass the flood level ${soon}.`);
+  return sensesOf(s)[grade];
 }
 
 /** A forecast older than this says nothing of what comes. */
@@ -60,24 +62,26 @@ export function shownOf(hours: Hour[], forecast: Forecast | null, now: number, r
 /** Less than this is a puddle or a mistake of the radar, and not a flood. */
 export const PUDDLE = 0.3;
 /** What the radar has to say about a place, in a sentence. */
-export const seenBy = (p: Pass, flood: number) => (p.wind || p.km2 === null ? "o vento atrapalhou a imagem" : p.km2 < PUDDLE ? "nada alagado à vista" : `${decimal(p.km2)} km² ${p.cm !== null && p.cm >= flood ? "alagados à vista" : "de baixada com água"}`);
+export const seenBy = ({ t, decimal }: Say, p: Pass, flood: number) => (p.wind || p.km2 === null ? t("o vento atrapalhou a imagem", "wind spoiled the image") : p.km2 < PUDDLE ? t("nada alagado à vista", "no flooding in sight") : `${decimal(p.km2)} km² ${p.cm !== null && p.cm >= flood ? t("alagados à vista", "of flooding in sight") : t("de baixada com água", "of low ground with water")}`);
 /** Of when what is shown is, for a place shown by the last thing known. */
-export const sinceOf = (p: Place, now: number) => (!p.old || !p.hours.length ? "" : !speaks(p, now) ? `Pela última leitura, ${ago(now - p.hours.at(-1)![0])}.` : p.forecast ? `Pela última previsão, ${ago(now - p.forecast.made)}.` : "");
+export const sinceOf = ({ t, ago }: Say, p: Place, now: number) => (!p.old || !p.hours.length ? "" : !speaks(p, now) ? `${t("Pela última leitura", "By the last reading")}, ${ago(now - p.hours.at(-1)![0])}.` : p.forecast ? `${t("Pela última previsão", "By the last forecast")}, ${ago(now - p.forecast.made)}.` : "");
 /** The highest the forecast says the river can get. */
 export const mostOf = (p: Place) => (p.forecast ? Math.max(...p.forecast.ahead.map((a) => a.high)) : null);
 /** The level now, and its age when it is too old to be called now. */
-export const levelOf = (p: Place, now: number) => { const last = p.hours.at(-1); return !last ? "sem leitura" : speaks(p, now) ? metres(last[1]) : `${metres(last[1])}, ${ago(now - last[0])}`; };
-/** "Inundação em 1 lugar, alarme em 3", from the worst. */
-export function summary(grades: Grade[]): string {
-  const some = GRADES.filter((g) => g !== "none" && grades.includes(g)).map((g) => ({ g, n: grades.filter((one) => one === g).length }));
-  return some.length ? some.map(({ g, n }, i) => (i ? `${NAMES[g].toLowerCase()} em ${n}` : `${NAMES[g]} em ${n} ${n === 1 ? "lugar" : "lugares"}`)).join(", ") : "Nenhum aviso agora";
+export const levelOf = ({ t, metres, ago }: Say, p: Place, now: number) => { const last = p.hours.at(-1); return !last ? t("sem leitura", "no reading") : speaks(p, now) ? metres(last[1]) : `${metres(last[1])}, ${ago(now - last[0])}`; };
+/** "Inundação em 4 lugares" */
+export const gradeIn = (s: Say, grade: Grade, n: number) => `${namesOf(s)[grade]} ${s.t("em", "in")} ${s.places(n)}`;
+/** The same for the worst that there is now. */
+export function summary(s: Say, grades: Grade[]): string {
+  const worst = GRADES.find((g) => g !== "none" && grades.includes(g));
+  return worst ? gradeIn(s, worst, grades.filter((g) => g === worst).length) : s.t("Nenhum aviso agora", "No warnings right now");
 }
 /** Why nothing can be said of a place. */
-export function silence(p: Place, now: number): string {
+export function silence({ t, ago }: Say, p: Place, now: number): string {
   const last = p.hours.at(-1);
-  if (!speaks(p, now)) return `${last ? `A última leitura da régua foi ${ago(now - last[0])}.` : "A régua não envia leitura há dias."} Não dá para dizer que está seguro.`;
+  if (!speaks(p, now)) return `${last ? t(`A última leitura da régua foi ${ago(now - last[0])}.`, `The last reading of the gauge was ${ago(now - last[0])}.`) : t("A régua não envia leitura há dias.", "The gauge has sent no reading for days.")} ${t("Não dá para dizer que está seguro.", "That does not mean it is safe.")}`;
   const made = p.forecast?.made ?? p.late;
-  return `${made ? `A última previsão é de ${ago(now - made)}.` : "Não há previsão para este lugar agora."} O nível é o medido, mas não dá para dizer o que vem.`;
+  return `${made ? t(`A última previsão é de ${ago(now - made)}.`, `The last forecast was made ${ago(now - made)}.`) : t("Não há previsão para este lugar agora.", "There is no forecast for this place right now.")} ${t("O nível é o medido, mas não dá para dizer o que vem.", "The level is the one measured, but there is no telling what comes next.")}`;
 }
 
 /** How rare a level is for a gauge with no official flood level: 0 common, 1 higher than 90% of its readings, 2 higher than 99%. */

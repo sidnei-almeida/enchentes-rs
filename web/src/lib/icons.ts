@@ -1,4 +1,5 @@
 import type { Map as Chart } from "maplibre-gl";
+import { each, type Say } from "./say";
 
 type Pen = CanvasRenderingContext2D;
 const SIZE = 24, DENSE = 3, DARK = "#0b0d0f";
@@ -29,7 +30,18 @@ export const SIGNS: Record<string, string> = {
 const sign = (path: string, wet: boolean) => draw((pen) => { const p = new Path2D(path); pen.lineJoin = "round"; pen.fillStyle = DARK; pen.globalAlpha = 0.8; pen.fill(p); pen.globalAlpha = 1; pen.lineWidth = 3.4; pen.strokeStyle = DARK; pen.stroke(p); pen.lineWidth = 1.2; pen.strokeStyle = wet ? "#ff3244" : "#8f8f98"; pen.stroke(p); });
 
 /** What each kind is called, and in which order they matter when there is no room for all. */
-export const KINDS: Record<string, string> = { health: "Saúde", school: "Escola", care: "Abrigo ou lar de idosos", fire: "Bombeiros", police: "Polícia", water: "Água e esgoto", power: "Energia", public: "Serviço público", market: "Mercado", pharmacy: "Farmácia", fuel: "Posto de combustível", firm: "Empresa" };
+export const KINDS = ["health", "school", "care", "fire", "police", "water", "power", "public", "market", "pharmacy", "fuel", "firm"];
+export const kindsOf = each(({ t }): Record<string, string> => ({ health: t("Saúde", "Health"), school: t("Escola", "School"), care: t("Abrigo ou lar de idosos", "Shelter or care home"), fire: t("Bombeiros", "Fire station"), police: t("Polícia", "Police"), water: t("Água e esgoto", "Water and sewage"), power: t("Energia", "Power"), public: t("Serviço público", "Public service"), market: t("Mercado", "Market"), pharmacy: t("Farmácia", "Pharmacy"), fuel: t("Posto de combustível", "Fuel station"), firm: t("Empresa", "Business") }));
+/** What has no name of its own is on the map by what it is, and that has a word in each language. Names stay as they are written on the door. */
+export const COMMON: Record<string, string> = {
+  "Escola": "School", "Escola Municipal": "Municipal school", "Escola Estadual": "State school", "Escola de Educação Infantil": "Nursery school", "Escola Municipal de Educação Infantil": "Municipal nursery school", "Escola de Ensino Fundamental": "Primary school", "Creche": "Day nursery",
+  "Posto de Saúde": "Health post", "Posto de saúde": "Health post", "Posto de Saúde Municipal": "Municipal health post", "Unidade Básica de Saúde": "Health post", "Centro de Especialidades Médicas": "Medical centre", "Pronto Socorro": "Emergency room", "Asilo": "Care home", "Casa de Repouso": "Care home", "Casa de Acolhimento": "Shelter",
+  "Bombeiros": "Fire station", "Corpo de Bombeiros": "Fire station", "Polícia": "Police", "Posto Policial": "Police post", "Delegacia": "Police station", "Delegacia de Polícia": "Police station", "Polícia Civil": "Civil police", "Delegacia de Polícia Civil": "Civil police station", "Guarda Municipal": "Municipal guard", "Polícia Rodoviária Federal": "Federal highway police", "Polícia Rodoviária Estadual": "State highway police",
+  "Subestação de energia": "Power substation", "Estação de água ou esgoto": "Water or sewage plant", "Estação de Tratamento de Esgoto": "Sewage treatment plant",
+  "Correios": "Post office", "Correio": "Post office", "Agência dos Correios": "Post office", "Prefeitura Municipal": "Town hall", "Câmara de Vereadores": "Town council", "Câmara Municipal de Vereadores": "Town council", "Fórum": "Courthouse", "Justiça do Trabalho": "Labour court", "Justiça Federal": "Federal court", "Ministério Público": "Public prosecutor’s office", "Conselho Tutelar": "Child protection office", "Secretaria Municipal de Educação": "Municipal education office",
+  "Supermercado": "Supermarket", "Farmácia": "Pharmacy", "Posto de combustível": "Fuel station", "Metalúrgica": "Metalworks", "Fabrica de Moveis": "Furniture factory", "Transportadora": "Haulage company",
+};
+export const calledIn = ({ t }: Say, name: string) => t(name, COMMON[name] ?? name);
 
 export function addIcons(map: Chart) {
   const add = (name: string, image: ImageData) => { if (!map.hasImage(name)) map.addImage(name, image, { pixelRatio: DENSE }); };

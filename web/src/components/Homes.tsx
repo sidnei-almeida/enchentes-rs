@@ -1,17 +1,17 @@
 "use client";
 
 import { useId } from "react";
-import { count, metres } from "@/lib/format";
 import type { Place } from "@/lib/types";
 import { Cursor, curve, under, Reveal } from "./chart";
+import { useSay } from "./Say";
 import { useSize } from "./ui";
 
 /** Homes reached as the river goes up: at most, and the likely count under it. A click or a drag takes the river there. */
-export const Homes = ({ place, cm, onMove }: { place: Place; cm: number; onMove: (cm: number) => void }) => <Climbing steps={place.steps.filter((s) => s.level >= place.flood - 100)} cm={cm} likely={place.steps[0].source !== "relief"} marks={place.floods.map((f) => f.peak)} title={`Casas alcançadas em ${place.name} conforme o nível do rio`} onMove={onMove} />;
+export const Homes = ({ place, cm, onMove }: { place: Place; cm: number; onMove: (cm: number) => void }) => { const { t } = useSay(); return <Climbing steps={place.steps.filter((s) => s.level >= place.flood - 100)} cm={cm} likely={place.steps[0].source !== "relief"} marks={place.floods.map((f) => f.peak)} title={t(`Casas alcançadas em ${place.name} conforme o nível do rio`, `Homes reached in ${place.name} by the level of the river`)} onMove={onMove} />; };
 
 /** The same for one river or for all of them together, where `said` writes the level. */
 export function Climbing({ steps, cm, likely, marks, title, said, by = 10, onMove }: { steps: { level: number; home: number; homeHigh: number }[]; cm: number; likely: boolean; marks: number[]; title: string; said?: (level: number) => string; by?: number; onMove: (cm: number) => void }) {
-  const id = useId(), [box, { width, height, unit }] = useSize<HTMLDivElement>(), from = steps[0].level, to = steps.at(-1)!.level, most = Math.max(...steps.map((s) => s.homeHigh), 10);
+  const { count, metres, upTo } = useSay(), id = useId(), [box, { width, height, unit }] = useSize<HTMLDivElement>(), from = steps[0].level, to = steps.at(-1)!.level, most = Math.max(...steps.map((s) => s.homeHigh), 10);
   const pad = { l: 58 * unit, r: 18 * unit, t: 18 * unit, b: 22 * unit }, x = (v: number) => pad.l + ((v - from) / (to - from)) * (width - pad.l - pad.r), y = (n: number) => pad.t + (1 - n / (most * 1.05)) * (height - pad.t - pad.b);
   const dots = (key: "homeHigh" | "home") => steps.map((s) => ({ x: x(s.level), y: y(s[key]) }));
   const step = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000].find((s) => (most * 1.05) / s <= Math.max(2, height / (44 * unit))) ?? 50000, ticks = Array.from({ length: Math.floor((most * 1.05) / step) + 1 }, (_, i) => i * step);
@@ -34,7 +34,7 @@ export function Climbing({ steps, cm, likely, marks, title, said, by = 10, onMov
         </svg>
       )}
       {width > 0 && height > 40 && <Reveal to={x(at)} width={width} height={height}><g className="river"><g mask={`url(#${id}m)`}><rect className="body on" width={width} height={y(0)} fill={`url(#${id}l)`} /></g><path className="top on" d={curve(dots("homeHigh"))} /></g></Reveal>}
-      {width > 0 && height > 40 && <Cursor x={x(at)} y={on} top={pad.t} bottom={y(0)} back={x(at) > width * 0.8}>até {count(here.homeHigh)}</Cursor>}
+      {width > 0 && height > 40 && <Cursor x={x(at)} y={on} top={pad.t} bottom={y(0)} back={x(at) > width * 0.8}>{upTo(count(here.homeHigh))}</Cursor>}
     </div>
   );
 }

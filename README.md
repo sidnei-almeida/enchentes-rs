@@ -32,10 +32,10 @@ In September 2023 the Taquari rose more than six metres in three hours at Muçum
 |:---:|:---:|:---:|:---:|
 | places with a known flood level, on nine river systems, and 200 more gauges | ahead, renewed every three hours | past floods had an alarm three hours or more before | before the flood, in half of them, when the alarm came |
 
-<a href="https://flood-watch-rs.vercel.app"><img src="docs/state.png" alt="The whole state on 26 December 2026, with three places flooding in the west: the map, who may flood next and when, and how many homes are within reach of the water" width="100%"></a>
+<a href="https://flood-watch-rs.vercel.app"><img src="docs/state.png" alt="The whole state on 28 December 2026, with four places flooding in the west: the map, who may flood next and when, and how many homes are within reach of the water" width="100%"></a>
 
 > [!IMPORTANT]
-> This is an independent study and does not replace the alerts of Defesa Civil. In danger in Brazil, call **199**. A warning here says where to look: a person checks the readings before acting. The dashboard is in Portuguese.
+> This is an independent study and does not replace the alerts of Defesa Civil. In danger in Brazil, call **199**. A warning here says where to look: a person checks the readings before acting. The dashboard speaks English and Portuguese, and opens in the language of the browser.
 
 ## Screens
 
@@ -48,7 +48,7 @@ Choosing a place filters every chart, number and list, and the choice follows fr
   </tr>
   <tr>
     <td width="50%" valign="top"><a href="docs/past.png"><img src="docs/past.png" alt="The flood of September 2023 in Muçum, with its timeline and what had been forecast twelve hours before"></a><br><b>Past floods.</b> 463 floods since 2013, played hour by hour beside what had been forecast</td>
-    <td width="50%" valign="top"><a href="docs/proof.png"><img src="docs/proof.png" alt="Every warning of the exam: how long before each flood it came, and how often it was false"></a><br><b>Proof.</b> How early each warning came, the ones that failed, and the false ones</td>
+    <td width="50%" valign="top"><a href="docs/proof.png"><img src="docs/proof.png" alt="Every warning of the exam: how long before each flood it came, and how often it was false"></a><br><b>Track record.</b> How early each warning came, the ones that failed, and the false ones</td>
   </tr>
 </table>
 

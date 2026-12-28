@@ -1,11 +1,11 @@
 "use client";
 
-import { count, metres, speedOf } from "@/lib/format";
-import { levelOf, mostOf, NAMES, silence, sinceOf, speaks, speedOfPlace, stepAt, type Grade } from "@/lib/risk";
+import { levelOf, mostOf, namesOf, silence, sinceOf, speaks, speedOfPlace, stepAt, type Grade } from "@/lib/risk";
 import type { Place } from "@/lib/types";
 import { Small } from "./Flow";
+import { useSay } from "./Say";
 
-export const Badge = ({ grade }: { grade: Grade }) => <span className={`badge ${grade}`}><Sign grade={grade} />{NAMES[grade]}</span>;
+export const Badge = ({ grade }: { grade: Grade }) => { const names = namesOf(useSay()); return <span className={`badge ${grade}`}><Sign grade={grade} />{names[grade]}</span>; };
 
 /** A place on the map: a point, and the more it has to be watched the more of a target it is: a ring as thin as a hair, then the four ticks.
  * The shape says it without the colour, and the white of the ring keeps it apart from the red of its municipality. */
@@ -20,19 +20,19 @@ export const Sign = ({ grade }: { grade: Grade }) => (
 
 /** What a place has to say when the pointer is on it. */
 export function Told({ place, grade, now }: { place: Place; grade: Grade; now: number }) {
-  const last = place.hours.at(-1)?.[1] ?? null, most = mostOf(place), room = last === null ? null : place.flood - last, speed = speedOfPlace(place);
+  const s = useSay(), { t, metres, count, speedOf } = s, last = place.hours.at(-1)?.[1] ?? null, most = mostOf(place), room = last === null ? null : place.flood - last, speed = speedOfPlace(place);
   return (
     <>
-      <header><div><b>{place.name}</b><span>{place.river}</span></div><Badge grade={grade} /></header>
-      <p className="big">{levelOf(place, now)}{speaks(place, now) && speed !== null && <small>{speedOf(speed)}</small>}</p>
+      <header><div><b>{place.name}</b><span>{s.riverOf(place.river)}</span></div><Badge grade={grade} /></header>
+      <p className="big">{levelOf(s, place, now)}{speaks(place, now) && speed !== null && <small>{speedOf(speed)}</small>}</p>
       {place.hours.length > 0 && <Small hours={place.hours} forecast={place.forecast} flood={place.flood} usual={place.usual} now={now} />}
-      {grade === "blind" ? <p>{silence(place, now)}</p> : <>{place.old && <p>{sinceOf(place, now)}</p>}
+      {grade === "blind" ? <p>{silence(s, place, now)}</p> : <>{place.old && <p>{sinceOf(s, place, now)}</p>}
         <dl>
-          <div><dt>{room !== null && room <= 0 ? "Passou" : "Falta"}</dt><dd>{room === null ? "—" : metres(Math.abs(room))}</dd></div>
-          <div><dt>Inunda em</dt><dd>{metres(place.flood)}</dd></div>
-          <div><dt>Pode chegar a</dt><dd>{most === null ? "—" : metres(most)}</dd></div>
-          <div><dt>Chuva em 24 h</dt><dd>{place.rain24 === null ? "—" : `${Math.round(place.rain24)} mm`}</dd></div>
-          {grade === "flood" && last !== null && <div className="hit"><dt>{speaks(place, now) ? "Alcançadas agora" : "Alcançadas na leitura"}</dt><dd>até {count(stepAt(place, last)?.homeHigh ?? 0)} casas</dd></div>}
+          <div><dt>{room !== null && room <= 0 ? t("Passou", "Above by") : t("Falta", "Below by")}</dt><dd>{room === null ? "—" : metres(Math.abs(room))}</dd></div>
+          <div><dt>{t("Inunda em", "Floods at")}</dt><dd>{metres(place.flood)}</dd></div>
+          <div><dt>{t("Pode chegar a", "Could reach")}</dt><dd>{most === null ? "—" : metres(most)}</dd></div>
+          <div><dt>{t("Chuva em 24 h", "Rain in 24 h")}</dt><dd>{place.rain24 === null ? "—" : `${Math.round(place.rain24)} mm`}</dd></div>
+          {grade === "flood" && last !== null && <div className="hit"><dt>{speaks(place, now) ? t("Alcançadas agora", "Reached now") : t("Alcançadas na leitura", "Reached by then")}</dt><dd>{s.upTo(count(stepAt(place, last)?.homeHigh ?? 0))} {t("casas", "homes")}</dd></div>}
         </dl>
       </>}
     </>

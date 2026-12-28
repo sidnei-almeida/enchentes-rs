@@ -1,24 +1,22 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
-import { metres } from "@/lib/format";
 import { reaches } from "@/lib/risk";
 import type { Place } from "@/lib/types";
+import { useSay } from "./Say";
 import { spread, useSize } from "./ui";
-
-const MONTH = new Intl.DateTimeFormat("pt-BR", { month: "short", year: "numeric", timeZone: "America/Sao_Paulo" });
 
 /** The river's own ruler: a narrow column of water as high as the river is, with a tick for each mark that matters.
  * What the ticks are is told beside it, over the map, while the pointer is on it. */
 export function Ruler({ place, cm, name, mute, ahead, onMove }: { place: Place; cm: number | null; /** What the water in it is: now, the peak, the level that is being tried. */ name: string; /** The gauge fell silent: this was its last level. */ mute?: boolean; /** What the forecast says: likely and at most. */ ahead?: [number, number] | null; onMove?: (cm: number) => void }) {
-  const [box, { width, height, unit }] = useSize<HTMLDivElement>(), id = useId(), wave = Math.max(1, width), [told, setTold] = useState<{ left: number; right: number; top: number } | null>(null);
+  const { t, metres, monthShort } = useSay(), [box, { width, height, unit }] = useSize<HTMLDivElement>(), id = useId(), wave = Math.max(1, width), [told, setTold] = useState<{ left: number; right: number; top: number } | null>(null);
   const lowest = Math.min(place.attention ?? place.flood, ...place.hours.map((h) => h[1])), bottom = Math.max(0, Math.floor((lowest - 150) / 500) * 500), top = Math.ceil((reaches(place) + 60) / 100) * 100;
   const pad = 16 * unit, inner = height - pad * 2, y = (v: number) => pad + inner * (1 - (v - bottom) / (top - bottom)), per = inner / ((top - bottom) / 100), every = per > 17 * unit ? 1 : per > 9 * unit ? 2 : 5;
   const metresUp = Array.from({ length: (top - bottom) / 100 + 1 }, (_, i) => bottom + i * 100), highest = [...place.floods].sort((a, b) => b.peak - a.peak).slice(0, 3), most = ahead && ahead[1] > (cm ?? 0) ? ahead[1] : null, calm = most !== null && most < place.flood;
   const marks = [
-    { text: "Nível de inundação", value: place.flood, kind: "flood" }, ...(place.alert ? [{ text: "Alerta", value: place.alert, kind: "alert" }] : []),
-    ...(most !== null ? [{ text: "Pode chegar a", value: most, kind: calm ? "may calm" : "may" }] : []),
-    ...highest.map((f) => ({ text: MONTH.format(f.top), value: f.peak, kind: "past" })),
+    { text: t("Nível de inundação", "Flood level"), value: place.flood, kind: "flood" }, ...(place.alert ? [{ text: t("Alerta", "Alert"), value: place.alert, kind: "alert" }] : []),
+    ...(most !== null ? [{ text: t("Pode chegar a", "Could reach"), value: most, kind: calm ? "may calm" : "may" }] : []),
+    ...highest.map((f) => ({ text: monthShort(f.top), value: f.peak, kind: "past" })),
   ];
   const show = () => { const r = box.current!.getBoundingClientRect(); setTold({ left: r.left, right: r.right, top: r.top }); };
   useEffect(() => {
@@ -35,11 +33,11 @@ export function Ruler({ place, cm, name, mute, ahead, onMove }: { place: Place; 
   return (
     <div
       ref={box} className={`ruler ${onMove ? "moves" : ""}`} onPointerEnter={show} onPointerLeave={(e) => { if (e.pointerType === "mouse" && !e.buttons) setTold(null); }} onPointerUp={(e) => { if (e.pointerType === "mouse" && !e.currentTarget.contains(document.elementFromPoint(e.clientX, e.clientY))) setTold(null); }}
-      {...(onMove && cm !== null ? { role: "slider", tabIndex: 0, "aria-label": `Nível do rio em ${place.name}`, "aria-valuemin": bottom / 100, "aria-valuemax": top / 100, "aria-valuenow": cm / 100, "aria-valuetext": metres(cm), onKeyDown: key, onFocus: show, onBlur: () => setTold(null),
+      {...(onMove && cm !== null ? { role: "slider", tabIndex: 0, "aria-label": t(`Nível do rio em ${place.name}`, `River level in ${place.name}`), "aria-valuemin": bottom / 100, "aria-valuemax": top / 100, "aria-valuenow": cm / 100, "aria-valuetext": metres(cm), onKeyDown: key, onFocus: show, onBlur: () => setTold(null),
         onPointerDown: (e: React.PointerEvent) => { e.currentTarget.setPointerCapture(e.pointerId); from(e); }, onPointerMove: (e: React.PointerEvent) => { if (e.buttons) from(e); } } : {})}
     >
       {height > 0 && (
-        <svg width={width} height={height} aria-hidden={!!onMove} role={onMove ? undefined : "img"} aria-label={onMove ? undefined : `Régua do rio em ${place.name}. ${cm === null ? "" : `${name}: ${metres(cm)}. `}${marks.map((m) => `${m.text}: ${metres(m.value, false)}`).join(". ")}`}>
+        <svg width={width} height={height} aria-hidden={!!onMove} role={onMove ? undefined : "img"} aria-label={onMove ? undefined : `${t(`Régua do rio em ${place.name}`, `River gauge in ${place.name}`)}. ${cm === null ? "" : `${name}: ${metres(cm)}. `}${marks.map((m) => `${m.text}: ${metres(m.value, false)}`).join(". ")}`}>
           <defs>
             <clipPath id={`${id}c`}><rect width={width} height={height} /></clipPath>
             <linearGradient id={`${id}w`} gradientUnits="userSpaceOnUse" x1={0} x2={0} y1={0} y2={height}><stop className="shallow" offset={0} /><stop className="deep" offset={1} /></linearGradient>
@@ -63,7 +61,7 @@ export function Ruler({ place, cm, name, mute, ahead, onMove }: { place: Place; 
 
 /** The names of the marks, each one at its height, beside the ruler and over whatever is there: on the map, or on the right where there is no room for it. */
 function Labels({ at, height, unit, marks }: { at: { left: number; right: number; top: number }; height: number; unit: number; marks: { text: string; value: number; kind: string; y: number }[] }) {
-  const wide = 212 * unit, right = at.left < wide, gap = 19 * unit, near = 22 * unit, set = spread(marks, gap, height - 8 * unit), flip = (x: number) => (right ? x : wide - x);
+  const { metres } = useSay(), wide = 212 * unit, right = at.left < wide, gap = 19 * unit, near = 22 * unit, set = spread(marks, gap, height - 8 * unit), flip = (x: number) => (right ? x : wide - x);
   return (
     <svg className={`labels ${right ? "right" : ""}`} width={wide} height={height} style={{ left: right ? at.right : at.left - wide, top: at.top }} aria-hidden>
       {set.map((m) => (

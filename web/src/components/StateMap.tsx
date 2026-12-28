@@ -3,17 +3,17 @@
 import { Map as Chart, Marker, setWorkerUrl, type GeoJSONSource } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ago, metres, signed, speedOf } from "@/lib/format";
-import { addIcons, KINDS } from "@/lib/icons";
+import { addIcons, calledIn, kindsOf } from "@/lib/icons";
 import { unpacked } from "@/lib/packed";
-import { ALONG, built, calling, DEPTHS, CALLED, dryOver, first, HEATED, heated, NOTHING, of, OVER, reachedOnly, service, STILL, STYLE } from "@/lib/mapStyle";
+import { ALONG, built, calling, DEPTHS, CALLED, dryOver, first, HEATED, heated, NAMED, NOTHING, of, OVER, reachedOnly, service, STILL, STYLE } from "@/lib/mapStyle";
 import { Photo, YEAR } from "@/lib/photo";
-import { drawnOf, GRADES, isRelief, isSpeaking, isWalled, NAMES, rareOf, waterAt, type Grade } from "@/lib/risk";
+import { drawnOf, GRADES, isRelief, isSpeaking, isWalled, namesOf, rareOf, waterAt, type Grade } from "@/lib/risk";
 import type { Gauge, Place } from "@/lib/types";
 import { isLight } from "@/lib/light";
 import { UNDER, Water as Moving, type Pool } from "@/lib/water";
 import { Icon } from "./Icon";
 import { Sign, Told } from "./Mark";
+import { useSay } from "./Say";
 
 // The engine draws in a worker of its own, which has to be a file of this site.
 setWorkerUrl(new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).toString());
@@ -107,7 +107,7 @@ function goTo(m: Chart, place: Place | null, gauges: Gauge[], picked: React.RefO
 }
 
 export function StateMap({ pins: every, gauges, now, water, heat, chosen, lit, only, near, warnings, onChoose, onWhole, onLit, onDrawn }: Props) {
-  const stand = warnings || heat !== null;
+  const s = useSay(), { t, metres, signed } = s, names = namesOf(s), kinds = kindsOf(s), stand = warnings || heat !== null;
   const box = useRef<HTMLDivElement>(null), map = useRef<Chart | null>(null), moving = useRef<Moving | null>(null), limits = useRef<GeoJSON.Feature[]>([]), [ready, setReady] = useState(false), [failed, setFailed] = useState(false), [far, setFar] = useState(true);
   const [spots, setSpots] = useState<Record<string, Spot>>({}), [holders, setHolders] = useState<Record<string, HTMLElement>>({});
   const [over, setOver] = useState<{ kind: "gauge" | "place" | "service"; key: string; text?: string; level?: number; x: number; y: number; left: boolean; up: boolean } | null>(null);
@@ -186,7 +186,9 @@ export function StateMap({ pins: every, gauges, now, water, heat, chosen, lit, o
     // The clock alone changes nothing on the map.
     const same = JSON.stringify(features); if (same === written.current) return; written.current = same;
     (map.current.getSource("gauges") as GeoJSONSource).setData({ type: "FeatureCollection", features });
-  }, [gauges, own, now, ready]);
+  }, [gauges, own, now, ready, signed]);
+  // What the map itself writes changes with the language, but for the names on the doors.
+  useEffect(() => { if (!map.current || !ready) return; for (const [layer, text] of NAMED[s.lang]) map.current.setLayoutProperty(layer, "text-field", text); map.current.getCanvas().setAttribute("aria-label", s.t("Mapa", "Map")); }, [s, ready]);
   useEffect(() => {
     if (!ready || !flows) return;
     let live = true;
@@ -279,11 +281,11 @@ export function StateMap({ pins: every, gauges, now, water, heat, chosen, lit, o
     <div ref={root} className={`map ${far ? "far-off" : ""} ${away ? "away" : ""} ${place && !warnings ? "alone" : ""} ${photo ? "pictured" : ""}`}>
       <div ref={box} className="ground" />
       <div className="frame" aria-hidden><i /><i /><i /><i /></div>
-      {failed && <p className="nomap">Este navegador não conseguiu abrir o mapa. A lista ao lado e os números continuam valendo.</p>}
+      {failed && <p className="nomap">{t("Este navegador não conseguiu abrir o mapa. A lista ao lado e os números continuam valendo.", "This browser could not open the map. The list beside it and the numbers still hold.")}</p>}
       {pins.map(({ place: p, grade, level: said }) => { const spot = spots[p.slug]; return holders[p.slug] && createPortal(
         <button
           type="button" className={`pin ${grade} ${p.old && warnings ? "old" : ""} ${heat ? "told" : ""} ${stand && HOT.includes(grade) ? "hot" : ""} ${chosen === p.slug ? "chosen" : ""} ${lit === p.slug ? "lit" : ""}`}
-          aria-label={`${p.name}: ${NAMES[grade]}, ${said}`} aria-pressed={chosen === p.slug}
+          aria-label={`${p.name}: ${names[grade]}, ${said}`} aria-pressed={chosen === p.slug}
           onClick={(e) => { e.stopPropagation(); setOver(null); if (chosen === p.slug && map.current) goTo(map.current, p, gauges, picked, limits.current, null); else onChoose(p.slug); }} onPointerEnter={(e) => { onLit(p.slug); if (e.pointerType === "mouse" && warnings) point(p); }} onPointerLeave={() => { onLit(null); setOver(null); }} onFocus={() => onLit(p.slug)} onBlur={() => onLit(null)}
         >
           {alarmed && !p.old && HOT.includes(grade) && <><i className="ring" />{grade === "flood" && <i className="ring" />}</>}
@@ -296,29 +298,29 @@ export function StateMap({ pins: every, gauges, now, water, heat, chosen, lit, o
         <div className={`about ${over.kind} ${over.left ? "left" : ""} ${over.up ? "up" : ""}`} style={{ left: over.x, top: over.y }}>
           {pointed && <Told place={pointed.place} grade={pointed.grade} now={now} />}
           {gauge && <GaugeTold gauge={gauge} now={now} helps={every.filter((p) => p.place.feeds.includes(gauge.code)).map((p) => p.place.name)} />}
-          {over.kind === "service" && <><header><b>{over.key}</b></header>{over.text && KINDS[over.text] !== over.key && <p>{KINDS[over.text]}</p>}<p>{!over.level ? "A água não chega aqui em nenhum nível desenhado." : `A água chega com o rio em ${metres(over.level)}${reached !== null && over.level <= reached ? ": já alcançada neste nível." : "."}`}</p></>}
+          {over.kind === "service" && <><header><b>{calledIn(s, over.key)}</b></header>{over.text && kinds[over.text] !== calledIn(s, over.key) && <p>{kinds[over.text]}</p>}<p>{!over.level ? t("A água não chega aqui em nenhum nível desenhado.", "The water does not get here at any level drawn.") : `${t("A água chega com o rio em", "The water gets here with the river at")} ${metres(over.level)}${reached !== null && over.level <= reached ? t(": já alcançada neste nível.", ": already reached at this level.") : "."}`}</p></>}
         </div>
       )}
-      {place && away?.out && <button type="button" className="edge" style={{ left: away.x, top: away.y }} aria-label={`${place.name} está fora da tela: ir até lá`} onClick={() => map.current && goTo(map.current, place, gauges, picked, limits.current, null)}><i style={{ rotate: `${away.turn}rad` }}>➔</i>{place.name}</button>}
-      {place && away && <button type="button" className="return" onClick={() => map.current && goTo(map.current, place, gauges, picked, limits.current, null)}>Voltar para {place.name}</button>}
+      {place && away?.out && <button type="button" className="edge" style={{ left: away.x, top: away.y }} aria-label={t(`${place.name} está fora da tela: ir até lá`, `${place.name} is off the screen: go there`)} onClick={() => map.current && goTo(map.current, place, gauges, picked, limits.current, null)}><i style={{ rotate: `${away.turn}rad` }}>➔</i>{place.name}</button>}
+      {place && away && <button type="button" className="return" onClick={() => map.current && goTo(map.current, place, gauges, picked, limits.current, null)}>{t("Voltar para", "Back to")} {place.name}</button>}
       <div className="zoom" data-cover>
-        <button type="button" className="switch" aria-pressed={photo} onClick={() => setPhoto(!photo)}>Satélite</button>
-        <button type="button" className="switch" aria-pressed={rivers} onClick={() => setRivers(!rivers)}>Rios</button>
-        <button type="button" aria-label="Aproximar" onClick={() => map.current?.zoomIn()}><Icon name="more" /></button>
-        <button type="button" aria-label="Afastar" onClick={() => map.current?.zoomOut()}><Icon name="less" /></button>
-        <button type="button" aria-label="Ver o estado todo" onClick={() => { onWhole(); if (map.current) goTo(map.current, null, gauges, picked, limits.current, null); }}><Icon name="whole" /></button>
+        <button type="button" className="switch" aria-pressed={photo} onClick={() => setPhoto(!photo)}>{t("Satélite", "Satellite")}</button>
+        <button type="button" className="switch" aria-pressed={rivers} onClick={() => setRivers(!rivers)}>{t("Rios", "Rivers")}</button>
+        <button type="button" aria-label={t("Aproximar", "Zoom in")} onClick={() => map.current?.zoomIn()}><Icon name="more" /></button>
+        <button type="button" aria-label={t("Afastar", "Zoom out")} onClick={() => map.current?.zoomOut()}><Icon name="less" /></button>
+        <button type="button" aria-label={t("Ver o estado todo", "See the whole state")} onClick={() => { onWhole(); if (map.current) goTo(map.current, null, gauges, picked, limits.current, null); }}><Icon name="whole" /></button>
       </div>
       <div className="keys" data-cover>
         {heat && heat.of.length > 0 && <p>{heat.title}: {heat.low}<i className="depths heat" />{heat.high}</p>}
-        {wet && <p><i className="water" />{told}{guess ? ", estimada pelo relevo" : ""}</p>}
+        {wet && <p><i className="water" />{told}{guess ? t(", estimada pelo relevo", ", estimated from the terrain") : ""}</p>}
         {next !== null && ran && <p><i className="coming" />{ranTold}</p>}
         {next === null && ran && <p><i className="sight" />{ranTold}</p>}
-        {wet && <p>Água na construção: rasa<i className="depths" style={{ background: `linear-gradient(90deg, ${DEPTHS.map(([cm, c]) => `${c} ${cm / 6}%`).join(", ")})` }} />6 m ou mais{next !== null && ran && <><i className="hit may" />que a previsão alcança</>}</p>}
-        {place && isWalled(place) && (wet || ran) && <p>Os diques não entram na conta: atrás deles, é a água que viria se falhassem.</p>}
-        {!place && rivers && gauges.length > 0 && <p><s><Icon name="rising" /></s>Régua subindo<s><Icon name="falling" /></s>baixando<s className="rare"><Icon name="rising" /></s>muito acima do comum</p>}
-        {photo && <p>Foto de satélite de {YEAR}, com o rio normal: não é de agora.</p>}
-        {photo && <p className="credit">Foto: <a href="https://cloudless.eox.at" target="_blank" rel="noreferrer">EOxCloudless</a>, EOX IT Services GmbH (Copernicus Sentinel {YEAR}), CC BY-NC-SA 4.0</p>}
-        {(place || rivers) && <p className="credit">OpenStreetMap, SGB, IPH-UFRGS, ANADEM, IBGE, Copernicus, Microsoft e Google</p>}
+        {wet && <p>{t("Água na construção: rasa", "Water at the building: shallow")}<i className="depths" style={{ background: `linear-gradient(90deg, ${DEPTHS.map(([cm, c]) => `${c} ${cm / 6}%`).join(", ")})` }} />{t("6 m ou mais", "6 m or more")}{next !== null && ran && <><i className="hit may" />{t("que a previsão alcança", "within the forecast")}</>}</p>}
+        {place && isWalled(place) && (wet || ran) && <p>{t("Os diques não entram na conta: atrás deles, é a água que viria se falhassem.", "The levees are not counted: behind them is the water that would come if they failed.")}</p>}
+        {!place && rivers && gauges.length > 0 && <p><s><Icon name="rising" /></s>{t("Régua subindo", "Gauge rising")}<s><Icon name="falling" /></s>{t("baixando", "falling")}<s className="rare"><Icon name="rising" /></s>{t("muito acima do comum", "far above the usual level")}</p>}
+        {photo && <p>{t(`Foto de satélite de ${YEAR}, com o rio normal: não é de agora.`, `Satellite photo from ${YEAR}, with the river at its usual level: this is not now.`)}</p>}
+        {photo && <p className="credit">{t("Foto", "Photo")}: <a href="https://cloudless.eox.at" target="_blank" rel="noreferrer">EOxCloudless</a>, EOX IT Services GmbH (Copernicus Sentinel {YEAR}), CC BY-NC-SA 4.0</p>}
+        {(place || rivers) && <p className="credit">OpenStreetMap, SGB, IPH-UFRGS, ANADEM, IBGE, Copernicus, Microsoft {t("e", "and")} Google</p>}
       </div>
     </div>
   );
@@ -338,13 +340,13 @@ function useFile(map: React.RefObject<Chart | null>, ready: boolean, source: str
 
 /** A gauge with no official flood level is told against its own past: where it stands among all its readings. */
 function GaugeTold({ gauge, now, helps }: { gauge: Gauge; now: number; helps: string[] }) {
-  const on = isSpeaking(gauge, now), marks = gauge.marks, last = gauge.last, top = marks && last ? Math.max(marks[3], last[1]) : 1, low = marks && last ? Math.min(marks[0], last[1]) - (top - marks[0]) * 0.12 : 0, at = (cm: number) => `${((cm - low) / (top - low)) * 100}%`;
+  const s = useSay(), { t, ago, metres, speedOf } = s, on = isSpeaking(gauge, now), marks = gauge.marks, last = gauge.last, top = marks && last ? Math.max(marks[3], last[1]) : 1, low = marks && last ? Math.min(marks[0], last[1]) - (top - marks[0]) * 0.12 : 0, at = (cm: number) => `${((cm - low) / (top - low)) * 100}%`;
   return (
     <>
-      <header><div><b>{gauge.name}</b><span>{gauge.river}, {gauge.town}</span></div></header>
-      <p className="big">{last ? metres(last[1]) : "sem leitura"}{last && <small>{on && gauge.speed !== null ? speedOf(gauge.speed) : ago(now - last[0])}</small>}</p>
-      {marks && last && <><div className="scale"><i style={{ width: at(last[1]) }} />{[marks[0], marks[1], marks[2]].map((m, i) => <u key={i} style={{ left: at(m) }} />)}</div><p>{on ? ["Dentro do comum para esta régua.", `Mais alto que em 90% das leituras desde ${gauge.since}.`, `Mais alto que em 99% das leituras desde ${gauge.since}.`][rareOf(gauge)] : "Sem leitura recente."} Comum {metres(marks[0])}, recorde {metres(marks[3])}.</p></>}
-      {helps.length > 0 && <p>Ajuda a prever {helps.slice(0, 4).join(", ")}{helps.length > 4 ? ` e mais ${helps.length - 4}` : ""}.</p>}
+      <header><div><b>{gauge.name}</b><span>{s.riverOf(gauge.river)}, {gauge.town}</span></div></header>
+      <p className="big">{last ? metres(last[1]) : t("sem leitura", "no reading")}{last && <small>{on && gauge.speed !== null ? speedOf(gauge.speed) : ago(now - last[0])}</small>}</p>
+      {marks && last && <><div className="scale"><i style={{ width: at(last[1]) }} />{[marks[0], marks[1], marks[2]].map((m, i) => <u key={i} style={{ left: at(m) }} />)}</div><p>{on ? [t("Dentro do comum para esta régua.", "Within the usual range of this gauge."), t(`Mais alto que em 90% das leituras desde ${gauge.since}.`, `Higher than 90% of its readings since ${gauge.since}.`), t(`Mais alto que em 99% das leituras desde ${gauge.since}.`, `Higher than 99% of its readings since ${gauge.since}.`)][rareOf(gauge)] : t("Sem leitura recente.", "No recent reading.")} {t("Comum", "Usual")} {metres(marks[0])}, {t("recorde", "record")} {metres(marks[3])}.</p></>}
+      {helps.length > 0 && <p>{t("Ajuda a prever", "Helps to forecast")} {helps.slice(0, 4).join(", ")}{helps.length > 4 ? t(` e mais ${helps.length - 4}`, ` and ${helps.length - 4} more`) : ""}.</p>}
     </>
   );
 }

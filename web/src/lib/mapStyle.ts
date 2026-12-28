@@ -1,6 +1,7 @@
 import type { ExpressionSpecification, StyleSpecification } from "maplibre-gl";
-import { KINDS } from "./icons";
+import { COMMON, KINDS } from "./icons";
 import type { Grade } from "./risk";
+import type { Lang } from "./say";
 import { UNDER } from "./water";
 
 export const NOTHING = { type: "FeatureCollection" as const, features: [] };
@@ -27,7 +28,7 @@ export const HEATED = by(6, 0.22, 9, 0.16, UNDER, 0), CALLED = by(6, 0.1, 9, 0.0
 export const reachedOnly = (cm: number | null): ExpressionSpecification => ["step", ["zoom"], ["case", ["all", [">", ["get", "l"], 0], ["<=", ["get", "l"], cm ?? -1]], 1, 0], 14, 1] as ExpressionSpecification;
 export const service = (cm: number | null): ExpressionSpecification => ["concat", ["get", "k"], ["case", ["all", [">", ["get", "l"], 0], ["<=", ["get", "l"], cm ?? -1]], "1", "0"]];
 /** Where the signs do not all fit, those with water come first, and among them a hospital before a shop. */
-export const first = (cm: number | null): ExpressionSpecification => ["+", ["case", ["all", [">", ["get", "l"], 0], ["<=", ["get", "l"], cm ?? -1]], 0, 20], ["match", ["get", "k"], ...Object.keys(KINDS).flatMap((k, i) => [k, i]), 19]] as unknown as ExpressionSpecification;
+export const first = (cm: number | null): ExpressionSpecification => ["+", ["case", ["all", [">", ["get", "l"], 0], ["<=", ["get", "l"], cm ?? -1]], 0, 20], ["match", ["get", "k"], ...KINDS.flatMap((k, i) => [k, i]), 19]] as unknown as ExpressionSpecification;
 export const of = (slug: string | null) => ["==", ["get", "s"], slug ?? ""] as never;
 
 /** What changes on the map over the photo of the satellites: the ground lets it through, the streets are light lines, and a dry building is only
@@ -49,6 +50,11 @@ export const dryOver = (cm: number | null, next: number | null, photo: boolean):
 export const STILL = ["streams", "rivers", "great", "beds", "now", "flood", "deep", "shore", "end", "guess"];
 /** What belongs to the rivers: on the whole state only when the reader asks for them. */
 export const ALONG = ["river-names", "gauges", "gauge-levels"];
+/** What the map writes in each language: the word for a river, and what has no name of its own. */
+const NAME = ["get", "n"] as unknown as ExpressionSpecification, cut = (from: number) => ["concat", ["slice", NAME, from], " River"], starts = (text: string) => ["==", ["slice", NAME, 0, text.length], text];
+const RIVER = ["case", ["==", NAME, "Rio Uruguai"], "Uruguay River", ["==", NAME, "Rio Jaguarão / Río Yaguarón"], "Jaguarão River", ...["Rio dos ", "Rio das ", "Rio da ", "Rio do ", "Rio "].flatMap((text) => [starts(text), cut(text.length)]), NAME] as unknown as ExpressionSpecification;
+const near = (text: ExpressionSpecification) => ["step", ["zoom"], "", 14.8, text] as unknown as ExpressionSpecification;
+export const NAMED: Record<Lang, [string, ExpressionSpecification][]> = { pt: [["river-names", NAME], ["services", near(NAME)]], en: [["river-names", RIVER], ["services", near(["match", NAME, ...Object.entries(COMMON).flat(), NAME] as unknown as ExpressionSpecification)]] };
 
 export const STYLE: StyleSpecification = {
   version: 8,
