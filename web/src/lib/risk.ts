@@ -1,7 +1,7 @@
 import DRAWN from "./drawn.json";
 import { ago, metres } from "./format";
 import TOWN from "./town.json";
-import type { Gauge, Hour, Place, Step, Warning } from "./types";
+import type { Forecast, Gauge, Hour, Place, Step, Warning } from "./types";
 
 const HOUR = 3_600_000;
 export type Grade = "flood" | Warning | "blind";
@@ -45,6 +45,18 @@ export const contactOf = (places: Place[]) => Math.max(0, ...places.map((p) => p
 export const lateOnes = (places: Place[], now: number) => places.map((p) => Number(p.hours.length > 0 && (!speaks(p, now) || (p.forecast !== null && now - p.forecast.hour >= LATE)))).join("");
 export const muteOnes = (gauges: Gauge[], now: number) => gauges.map((g) => Number(g.last !== null && !isSpeaking(g, now))).join("");
 export const byLast = <T extends Place | Gauge>(all: T[], which: string): T[] => (which.includes("1") ? all.map((one, i) => (which[i] === "1" ? { ...one, old: true } : one)) : all);
+/** Hours between one reading and the next, as this gauge has been sending them. */
+const rhythm = (hours: Hour[]) => { const gaps = hours.slice(-9).slice(1).map(([at], i) => at - hours.slice(-9)[i][0]).sort((a, b) => a - b); return gaps[gaps.length >> 1] ?? HOUR; };
+/** With its sensor broken a gauge still has the two readings of the day that are made at seven and at five. */
+export const isSparse = (hours: Hour[]) => rhythm(hours) > 3 * HOUR;
+/** The hours that a chart shows: three days up to now or, once the gauge has been silent for a day, up to its last reading, so that no chart is empty where there is something known. */
+export function shownOf(hours: Hour[], forecast: Forecast | null, now: number, reach: number) {
+  const last = hours.at(-1)?.[0] ?? now, late = now - last > 24 * HOUR, start = (late ? last : now) - 72 * HOUR, told = forecast !== null && forecast.hour + reach * HOUR > now;
+  const seen = hours.filter(([at]) => at >= start).map(([at, cm]) => ({ at, cm })), first = seen[0], before = hours.findLast(([at]) => at < start);
+  // The line comes in from the edge when the reading before it is near enough to be joined.
+  if (first && before && first.at - before[0] <= (isSparse(hours) ? 14.5 : 3.5) * HOUR) seen.unshift({ at: start, cm: before[1] + ((first.cm - before[1]) * (start - before[0])) / (first.at - before[0]) });
+  return { start, end: late && !told ? last + 12 * HOUR : now + reach * HOUR, seen, late };
+}
 /** Of when what is shown is, for a place shown by the last thing known. */
 export const sinceOf = (p: Place, now: number) => (!p.old || !p.hours.length ? "" : !speaks(p, now) ? `Pela última leitura, ${ago(now - p.hours.at(-1)![0])}.` : p.forecast ? `Pela última previsão, ${ago(now - p.forecast.made)}.` : "");
 /** The highest the forecast says the river can get. */

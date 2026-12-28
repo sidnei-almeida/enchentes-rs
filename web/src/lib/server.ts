@@ -17,7 +17,8 @@ export async function load(): Promise<State> {
     sql`select * from streets order by slug, level, street`,
     sql`select slug, to_char(start, 'YYYY-MM-DD"T"HH24:MI:SS') as start, hours_to_peak, peak_cm, cm_per_hour, observation_h, attention_h, alarm_h from floods order by start`,
     sql`select * from scores`,
-    sql`select code, to_char(at, 'YYYY-MM-DD"T"HH24:MI:SS') as at, cm, rain from readings where at > (select max(at) from readings) - make_interval(days => ${DAYS}) and (at > (select max(at) from readings) - make_interval(hours => 14) or code in (select gauge from places)) order by readings.at`,
+    sql`select code, to_char(at, 'YYYY-MM-DD"T"HH24:MI:SS') as at, cm, rain from readings left join (select code, max(at) as last from readings where cm is not null and at > (select max(at) from readings) - interval '15 days' group by code) as heard using (code)
+      where at > (select max(at) from readings) - make_interval(hours => 14) or (code in (select gauge from places) and at > least((select max(at) from readings) - make_interval(days => ${DAYS}), last - interval '80 hours')) order by readings.at`,
     sql`select distinct on (code) code, to_char(hour, 'YYYY-MM-DD"T"HH24:MI:SS') as hour, to_char(made, 'YYYY-MM-DD"T"HH24:MI:SS') as made, warning, gauge, h6, h6_high, h12, h12_high, h24, h24_high, h48, h48_high from forecasts order by code, forecasts.hour desc`,
   ])) as unknown as Row[][];
 

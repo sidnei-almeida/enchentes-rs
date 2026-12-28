@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ALL, BASINS, fits, gaugesOf, type Filter } from "@/lib/filter";
 import { lastSeen, momentsOf, paceAt, topOf } from "@/lib/film";
 import { ago, count, metres, momentOf, speedOf } from "@/lib/format";
-import { byLast, contactOf, drawnOf, gradeOf, GRADES, held, holds, hoursOf, isFresh, isStudied, lateOnes, levelAt, levelOf, MEANS, mostOf, muteOnes, NAMES, OVERDUE, share, speaks, summary, waterAt, type Grade } from "@/lib/risk";
+import { byLast, contactOf, drawnOf, gradeOf, GRADES, held, holds, hoursOf, isFresh, isSparse, isStudied, lateOnes, levelAt, levelOf, MEANS, mostOf, muteOnes, NAMES, OVERDUE, share, speaks, summary, waterAt, type Grade } from "@/lib/risk";
 import type { Film, Flood, Place, State } from "@/lib/types";
 import type { Pool } from "@/lib/water";
 import { Flow, Small } from "./Flow";
@@ -102,7 +102,7 @@ export function Dashboard({ first }: { first: State }) {
   const still = holds(known, now), places = useMemo(() => held(known, still), [known, still]), grades = useGrades(places, now), { open: listed, some, nearest, only } = useSome(places, grades, view, filter), filtered = filter.basin !== null || filter.grade !== null;
   // With no town chosen every view is about the whole state, or about the river of the filter.
   const asked = places.find((p) => p.slug === chosen) ?? null, place = asked && able(asked, view) ? asked : null, slug = place?.slug ?? null;
-  const last = place?.hours.at(-1)?.[1] ?? null, ahead = place ? mostOf(place) : null, level = place ? (tried[place.slug] ?? place.flood) : 0;
+  const last = place?.hours.at(-1)?.[1] ?? null, lastAt = place?.hours.at(-1)?.[0] ?? null, ahead = place ? mostOf(place) : null, level = place ? (tried[place.slug] ?? place.flood) : 0;
 
   // An old flood opens at its peak: what it reached is what people look for first.
   const floods = place?.floods ?? [], flood: Flood | null = view === "past" ? (floods.find((f) => f.start === picked[slug!]) ?? floods.reduce((a: Flood | null, f) => (a && a.peak >= f.peak ? a : f), null)) : null;
@@ -189,8 +189,8 @@ export function Dashboard({ first }: { first: State }) {
             {view === "past" && !place && <OldFloods places={some} wet={new Set(places.filter((p) => grades[p.slug] === "flood").map((p) => p.slug))} month={month} where={where} onMonth={setMonth} onOpen={watchOld} onLit={setLit} />}
           </aside>
           <section className="strip">
-            {view === "now" && place && <><h3>Últimos 3 dias e próximas {hoursOf(place)} horas em {place.name}</h3><Flow hours={place.hours} forecast={place.forecast} flood={place.flood} alert={place.alert} now={now} name={place.name} /></>}
-            {view === "now" && !place && <><h3>Mais perto de inundar<small>últimos 3 dias e a previsão</small></h3>{nearest.length === 0 && <p className="empty">Os gráficos voltam com a próxima leitura.</p>}<div className="smalls" style={{ "--n": Math.max(1, nearest.length) } as React.CSSProperties}>{nearest.map((p) => { const cm = p.hours.at(-1)![1], most = mostOf(p); return <button key={p.slug} type="button" onClick={() => choose(p.slug)} onPointerEnter={() => setLit(p.slug)} onPointerLeave={() => setLit(null)}><span>{p.name}</span><b>{metres(cm)}</b><em className={cm >= p.flood ? "over" : ""}>{cm >= p.flood ? `${metres(cm - p.flood)} acima` : `faltam ${metres(p.flood - cm)}`}</em>{most !== null && <em className={most >= p.flood ? "over" : ""}>até {metres(most)}</em>}<Small hours={p.hours} forecast={p.forecast} flood={p.flood} usual={p.usual} now={now} days /></button>; })}</div></>}
+            {view === "now" && place && <><h3>{lastAt !== null && now - lastAt > 24 * 3_600_000 ? `Os 3 dias até a última leitura em ${place.name}` : `Últimos 3 dias e próximas ${hoursOf(place)} horas em ${place.name}`}{isSparse(place.hours) && <small>esta régua só está mandando duas leituras por dia</small>}</h3><Flow hours={place.hours} forecast={place.forecast} flood={place.flood} alert={place.alert} now={now} name={place.name} /></>}
+            {view === "now" && !place && <><h3>Mais perto de inundar<small>{nearest.some((p) => now - p.hours.at(-1)![0] > 24 * 3_600_000) ? "3 dias até a última leitura e a previsão" : "últimos 3 dias e a previsão"}</small></h3>{nearest.length === 0 && <p className="empty">Os gráficos voltam com a próxima leitura.</p>}<div className="smalls" style={{ "--n": Math.max(1, nearest.length) } as React.CSSProperties}>{nearest.map((p) => { const cm = p.hours.at(-1)![1], most = mostOf(p); return <button key={p.slug} type="button" onClick={() => choose(p.slug)} onPointerEnter={() => setLit(p.slug)} onPointerLeave={() => setLit(null)}><span>{p.name}</span><b>{metres(cm)}</b><em className={cm >= p.flood ? "over" : ""}>{cm >= p.flood ? `${metres(cm - p.flood)} acima` : `faltam ${metres(p.flood - cm)}`}{speaks(p, now) ? "" : `, ${ago(now - p.hours.at(-1)![0])}`}</em>{most !== null && <em className={most >= p.flood ? "over" : ""}>até {metres(most)}</em>}<Small hours={p.hours} forecast={p.forecast} flood={p.flood} usual={p.usual} now={now} days /></button>; })}</div></>}
             {view === "rise" && place && <><h3>Casas alcançadas conforme o rio sobe</h3><Homes place={place} cm={level} onMove={move} /></>}
             {view === "rise" && !place && <><h3>Casas alcançadas com todos os rios subindo juntos<small>do nível de inundação até a maior enchente de cada um</small></h3><RiseAllChart places={some} part={part} onPart={(p) => { setPlaying(false); setPart(p); }} /></>}
             {view === "past" && !place && <><h3>Enchentes mês a mês<small>clique num mês para ver quem inundou</small></h3><Months places={some} month={month} onMonth={setMonth} /></>}
