@@ -1,9 +1,14 @@
 # Forecasts from now on, kept in the branch `live` before the river answers. See pipeline/live.py.
+# The workflow `clock` starts it: every three hours, and every hour while a gauge is silent or a place has a warning.
 name: live
 on:
-  schedule:
-    - cron: "17 */3 * * *"
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "`now` asks every gauge even in calm weather"
+        type: choice
+        options: [now, run]
+        default: now
 concurrency:
   group: live
 permissions:
@@ -30,7 +35,7 @@ jobs:
       - run: gh release download live-base --pattern base.tar --output - | tar x
         env:
           GH_TOKEN: ${{ github.token }}
-      - run: uv run --frozen --no-dev python -W ignore -m pipeline.live base state log ${{ github.event_name == 'workflow_dispatch' && 'now' || '' }}
+      - run: uv run --frozen --no-dev python -W ignore -m pipeline.live base state log ${{ inputs.mode == 'now' && 'now' || '' }}
       # The other rivers of the state, and the last days of every gauge for the screen.
       - if: ${{ !cancelled() }}
         run: uv run --frozen --no-dev python -W ignore -m pipeline.state_live base state log

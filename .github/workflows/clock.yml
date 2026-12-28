@@ -1,0 +1,47 @@
+# Knocks every hour and starts `live` when it is time (pipeline/turn.py). The schedule of GitHub loses half of its hours, so each knock
+# leaves the next one set: the environment `hourly` holds a job for an hour without using a machine. The schedule only starts it again if it stops.
+name: clock
+on:
+  schedule:
+    - cron: "37 * * * *"
+  workflow_dispatch:
+permissions:
+  actions: write
+  contents: read
+jobs:
+  knock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: live
+          path: log
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --frozen --no-dev
+      - run: |
+          turn=$(uv run --frozen --no-dev python -m pipeline.turn log)
+          busy=$(gh run list --workflow live.yml --limit 5 --json status --jq 'map(select(.status != "completed")) | length')
+          echo "$turn, $busy at work" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$turn" != skip ] && [ "$busy" = 0 ]; then gh workflow run live.yml -f mode="$turn"; fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+  next:
+    needs: knock
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: hourly
+      deployment: false
+    # A newer knock takes the place of the one that waits: there is never more than one chain.
+    concurrency:
+      group: clock-next
+      cancel-in-progress: true
+    steps:
+      - run: gh workflow run clock.yml --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
