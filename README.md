@@ -114,17 +114,10 @@ All the numbers are in [reports/metrics](reports/metrics), and the other charts 
 
 ## How it works
 
-```mermaid
-flowchart LR
-    A[River and rain gauges<br>ANA and the state] --> L
-    B[Weather forecasts<br>and satellites] --> L
-    L[Scheduled job<br>every three hours] --> F[Forecast of<br>each place]
-    F --> G[Log, kept before<br>the river answers]
-    F --> D[(Postgres<br>on Neon)]
-    M[Relief, addresses,<br>streets, services] --> R[What each level<br>of water reaches]
-    R --> W
-    D --> W[Next.js dashboard]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/how-dark.png">
+  <img src="docs/how-light.png" alt="River and rain gauges and the weather feed a scheduled job every three hours, which writes a forecast for each place. The forecast goes to a log, kept before the river answers, and to Postgres on Neon. Terrain, addresses, streets and services say what the water reaches at each level. Both meet in the Next.js dashboard." width="100%">
+</picture>
 
 - **Each river has its own.** A mountain river that rises six metres in an afternoon and a slow one that takes three days to fill up are not the same problem, and are not forecast the same way.
 - **Forecasts are never rewritten.** Each one is [committed](https://github.com/sidnei-almeida/flood-watch-rs/tree/live) before the river answers, so it can be judged later.
