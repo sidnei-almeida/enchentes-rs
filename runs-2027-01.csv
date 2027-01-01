@@ -3,3 +3,4 @@ made,rain_forecast,rain_forecast_s,satellite,satellite_s,dams,dams_s,gauges,gaug
 2026-12-31T23:57:14,until 02 23h,2,0 hours,2,until 31 22h,1,"247 of 342 gauges, 3145 new",242
 2027-01-01T00:58:27,until 03 23h,1,0 hours,3,"until 31 22h, without 2027-01 HTTPError",1,"190 of 342 gauges, 892 new",241
 2027-01-01T01:59:38,until 03 23h,2,0 hours,3,until 01 00h,0,"221 of 342 gauges, 1938 new",241
+2027-01-01T02:30:13,until 03 23h,2,0 hours,3,until 01 00h,0,"195 of 342 gauges, 1124 new",240
