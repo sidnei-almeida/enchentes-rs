@@ -9,7 +9,7 @@ Run: python -m pipeline.radar gather | exam [a place ...], and then pipeline.pla
 import json
 import sys
 import urllib.request
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from multiprocessing import get_context
@@ -44,6 +44,7 @@ TOKEN = "https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-rtc
 WATER, MAYBE, FELL = -14.5, -12, 4  # dB: open water; water if it also got this much darker than on dry days
 TREES, REEDS = -7.5, 3  # dB: woods and houses, where the radar is blind; brighter than on dry days is water among plants
 UNDER, LOW, FLOODS, DRY = 60, 200, 4, 3  # cm under the flood level that still count; cm under it that a dry day needs; pictures of each
+SPAN, USUAL = 75, 4  # days before a flood, and passes in them with the river low, that say which fields were already full: in summer the rice is a sheet of water
 CALM = 0.6  # share of the water of dry days that has to look like water: on a day of wind the radar sees waves and not a river
 HOURS = 12  # a field seen dry while the river climbs may still get wet: only the level held for these hours counts for dry land
 STEPS = ((12, 25, 0.02), (2, 50, 0.2))  # how far around it looks, in pieces of ground of thirty metres; cm between moves; how much a move costs
@@ -111,6 +112,13 @@ def picture(url: str, token: str, size: tuple, frame: rasterio.Affine) -> np.nda
     return out
 
 
+def lately(table: pl.DataFrame, at: datetime, orbit: int, flood: float, look: Callable[[str], np.ndarray]) -> np.ndarray | None:
+    """How each piece of ground looked in the weeks before a flood, with the river low, at its wettest: the usual of those passes or the last one."""
+    low = table.filter((pl.col("orbit") == orbit) & pl.col("at").is_between(at - timedelta(days=SPAN), at - timedelta(days=1)) & (pl.col("level") < flood - LOW)).sort("at").tail(USUAL)
+    shots = [look(url) for url in low["url"]]
+    return np.fmin(np.nanmedian(shots, 0), shots[-1]) if shots else None
+
+
 def gather(slug: str, code: str, token: str) -> str:
     table, flood = passes(slug, code), SPOTS[slug]["flood"]
     size, frame = grid_of(slug)
@@ -128,7 +136,8 @@ def gather(slug: str, code: str, token: str) -> str:
                     before[orbit].append(shot)
         if before[orbit] and whole(shot := picture(url, token, size, frame)):
             days.add(at)
-            kept[f"{at:%Y-%m-%d} {level:.0f} {held:.0f}"] = np.stack([shot, np.median(before[orbit], 0)]).astype("float16")
+            late = lately(table, at, orbit, flood, lambda one: picture(one, token, size, frame))
+            kept[f"{at:%Y-%m-%d} {level:.0f} {held:.0f}"] = np.stack([shot, np.median(before[orbit], 0), *([] if late is None else [late])]).astype("float16")
     if kept:
         SEEN.mkdir(parents=True, exist_ok=True)
         np.savez_compressed(SEEN / f"{slug}.npz", **kept)
@@ -143,7 +152,7 @@ def scenes(slug: str) -> list[tuple[str, float, float, np.ndarray, np.ndarray]]:
     found = [(name.split()[0], *map(float, name.split()[1:]), shot == 1, shot == 2) for name, shot in shots.items()]
     if not (path := SEEN / f"{slug}.npz").exists():
         return found
-    for name, (shot, dry) in np.load(path).items():
+    for name, (shot, dry, *late) in np.load(path).items():
         day, level, held = name.split()
         shot, dry = shot.astype("float32"), dry.astype("float32")
         empty = np.isnan(shot) | np.isnan(dry)
@@ -154,7 +163,8 @@ def scenes(slug: str) -> list[tuple[str, float, float, np.ndarray, np.ndarray]]:
             continue
         spots, _ = label(wet)
         wet &= np.bincount(spots.ravel())[spots] > 5
-        found.append((day, float(level), float(held), wet, empty | (uniform_filter(dry, 5) > TREES) | ((shot - dry > REEDS) & (dry > WATER)) | trees | (wet & full)))
+        soaked = uniform_filter(np.nan_to_num(late[0].astype("float32")), 3) < WATER if late else False
+        found.append((day, float(level), float(held), wet, empty | (uniform_filter(dry, 5) > TREES) | ((shot - dry > REEDS) & (dry > WATER)) | trees | (wet & (full | soaked))))
     return found
 
 
