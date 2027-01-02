@@ -91,7 +91,9 @@ def place(slug: str, source: str, levels: list[int]) -> tuple[str, dict]:
     banks = gaussian_filter(banks.reshape(size[0], 4, size[1], 4).mean((1, 3)).astype("float32"), 0.6)
     base, top = levels[0] - UNDER, levels[-1]
     level, below, low = np.full(size, np.nan, "float32"), bed, base
-    for cm in levels:
+    # Under the flood level too, where the terrain and the satellites say which land is the first to get wet.
+    lower = sorted(cm for path in (LEVELS / source).glob("*.json") if path.stem.isdigit() and base < (cm := int(path.stem)) < levels[0])
+    for cm in lower + levels:
         wet = paint(parts(LEVELS / source / f"{cm}.json")) | below
         ring = wet & ~below
         if ring.any():

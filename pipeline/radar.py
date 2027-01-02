@@ -16,11 +16,13 @@ from multiprocessing import get_context
 
 import numpy as np
 import polars as pl
+import psycopg
 import rasterio
 from rasterio.transform import array_bounds
 from rasterio.warp import Resampling, reproject, transform_bounds
 from rasterio.windows import from_bounds
 from scipy.ndimage import (
+    binary_dilation,
     gaussian_filter,
     label,
     map_coordinates,
@@ -47,6 +49,7 @@ HOURS = 12  # a field seen dry while the river climbs may still get wet: only th
 STEPS = ((12, 25, 0.02), (2, 50, 0.2))  # how far around it looks, in pieces of ground of thirty metres; cm between moves; how much a move costs
 APART, ENOUGH = 15, 2  # days between two floods; floods that are needed to correct the terrain
 FAR, MISS = 300, 1.5  # cm that the level can move at most; how much worse it is to miss water than to draw it on dry land
+LOOKS, OVER = 3, 25  # floods in which a piece of ground was seen dry, and never wet, to believe it; cm over the highest of them from where it may get wet
 PUDDLE = 30  # pieces of ground of thirty metres: less water than this, apart from the river, is not drawn
 
 
@@ -67,9 +70,19 @@ def grid_of(slug: str) -> tuple[tuple[int, int], rasterio.Affine]:
         return source.shape, source.transform
 
 
+def record(code: str) -> pl.DataFrame:
+    """Every level of a gauge. The file of the past is only made again before a training: the days after it come from the database of the dashboard."""
+    from pipeline.store import address
+
+    past = pl.read_parquet("data/hourly.parquet", columns=["code", "at", "level"]).filter(pl.col("code").cast(pl.String) == code).select("at", pl.col("level").cast(pl.Float64)).drop_nulls().sort("at")
+    with psycopg.connect(address(), connect_timeout=30) as link:
+        rows = link.execute("select at, cm from readings where code = %s and cm is not null and at > %s order by at", (code, past["at"].max() or datetime(2000, 1, 1))).fetchall()
+    return pl.concat([past, pl.DataFrame(rows, schema=past.schema, orient="row")]).sort("at")
+
+
 def passes(slug: str, code: str) -> pl.DataFrame:
     """Every pass over the place at an hour whose level we know."""
-    river = pl.read_parquet("data/hourly.parquet", columns=["code", "at", "level"]).filter(pl.col("code").cast(pl.String) == code).drop_nulls("level").sort("at")
+    river = record(code)
     box, found = box_of(slug), []
     for year in range(max(2015, river["at"].min().year), datetime.now().year + 1) if river.height else []:
         for one in ask(SEARCH, {"collections": ["sentinel-1-rtc"], "bbox": box, "datetime": f"{year}-01-01T00:00:00Z/{year}-12-31T23:59:59Z", "limit": 500})["features"]:
@@ -80,7 +93,7 @@ def passes(slug: str, code: str) -> pl.DataFrame:
     if not found:
         return pl.DataFrame(schema={"at": pl.Datetime, "orbit": pl.Int64, "url": pl.String, "level": pl.Float64, "held": pl.Float64})
     table = pl.DataFrame(found, schema=["at", "orbit", "url"], orient="row").sort("at")
-    river = river.select("at", pl.col("level").cast(pl.Float64), held=pl.col("level").cast(pl.Float64).rolling_min_by("at", f"{HOURS}h"))
+    river = river.with_columns(held=pl.col("level").rolling_min_by("at", f"{HOURS}h"))
     return table.join_asof(river, on="at", strategy="nearest", tolerance="3h").drop_nulls("level")
 
 
@@ -190,11 +203,29 @@ def learn(level: np.ndarray, seen: list, town: np.ndarray, known: float | None =
     bare = level
     for reach, moves, pull in STEPS if floods(one[0] for one in seen) >= ENOUGH else ():
         level = np.where(town, level, level + shift(level, seen, town, reach, np.arange(-FAR, FAR + 1, moves), pull))
+    if level is not bare:
+        level = np.where(town, level, np.maximum(level, spared(seen)))
     if known and level is not bare:
         top = max(one[1] for one in seen)
         level = bare + (level - bare) * np.clip((known - bare) / max(known - top, 1), 0, 1)
         level = np.where(bare <= known, np.minimum(level, known), level)
     return level
+
+
+def spared(seen: list) -> np.ndarray:
+    """The level until which each piece of ground is known to stay dry: seen dry in several floods, and never wet, not even beside it.
+    On a plain the water stands in patches, and the corrections by region are too wide to go around them."""
+    size = seen[0][3].shape
+    times, top, wet, last = np.zeros(size, "int16"), np.full(size, -np.inf, "float32"), np.zeros(size, bool), None
+    for day, _, held, water, dark in sorted(seen, key=lambda one: one[0]):
+        dry = ~dark & ~water
+        if last is None or (date.fromisoformat(day) - date.fromisoformat(last)).days > APART:
+            new = np.ones(size, bool)
+        times += dry & new
+        new, last = new & ~dry, day
+        top = np.where(dry, np.maximum(top, held), top)
+        wet |= binary_dilation(water & ~dark, np.ones((3, 3)))
+    return np.where((times >= LOOKS) & ~wet, top + OVER, -np.inf)
 
 
 def shift(level: np.ndarray, seen: list, town: np.ndarray, reach: int, moves: np.ndarray, pull: float) -> np.ndarray:

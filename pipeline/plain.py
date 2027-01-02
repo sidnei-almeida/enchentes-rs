@@ -46,6 +46,7 @@ BEND = 1.5  # over the flood level the water spreads fast at first; tried agains
 CLOSE = 12  # buildings within about 200 m that make a town
 DAMMED, FALL = ("bom-retiro-do-sul", "porto-mariante"), 0.15  # below the lock of Bom Retiro; metres of fall per kilometre
 PAST = 250  # cm drawn over the highest flood on record: rivers break records
+LOWER = (100, 50)  # cm under the flood level: the first low ground is already wet there, and the screen has to know which
 STEP, MANY = 50, 12  # cm between levels, and how many levels at most before they are twice as far apart
 SERVICES = {"school": "school", "kindergarten": "school", "college": "school", "university": "school", "hospital": "health", "clinic": "health", "doctors": "health", "fire_station": "fire", "police": "police"}
 PEAK_2024 = {"mucum": 2600, "encantado": 2314, "lajeado": 3367, "sao-sebastiao-do-cai": 1751, "montenegro": 1002, "porto-alegre": 537}  # where our own record stops short of it
@@ -222,10 +223,12 @@ def place(slug: str) -> tuple[str, dict]:
     below, shapes = shapely.Polygon(), {}
     for old in (LEVELS / slug).glob("*.json"):
         old.unlink()
-    for cm in levels(slug):
+    for cm in [levels(slug)[0] - less for less in LOWER] + levels(slug):
         wet = wetted(fine, bare, cm, wide)
         found = shapely.make_valid(shapely.union_all([shape(g) for g, v in features.shapes(wet.astype("uint8"), mask=wet, transform=small) if v]))
-        shapes[cm] = below = tidy(shapely.union(smooth(found, 14 * METRE), below))
+        below = tidy(shapely.union(smooth(found, 14 * METRE), below))
+        if cm >= levels(slug)[0]:  # the counts begin at the flood level
+            shapes[cm] = below
         write(LEVELS / slug / f"{cm}.json", [(shapely.simplify(below, 6 * METRE), {"g": 1})])
     trees = {cm: shapely.STRtree(shapely.get_parts(one)) for cm, one in shapes.items()}
 

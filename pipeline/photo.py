@@ -18,7 +18,7 @@ from rasterio.windows import from_bounds
 from scipy.ndimage import binary_dilation
 
 from pipeline.around import SPOTS, box_of
-from pipeline.radar import HOURS, LOW, SEARCH, UNDER, ask, grid_of
+from pipeline.radar import HOURS, LOW, SEARCH, UNDER, ask, grid_of, record
 from pipeline.risk import ROOT
 from pipeline.state import PLACES as STATE
 
@@ -57,7 +57,7 @@ def index(item: dict, token: str, size: tuple, frame: rasterio.Affine) -> tuple[
 
 def photos(slug: str, code: str) -> pl.DataFrame:
     """Every photo of the place at an hour whose level we know."""
-    river = pl.read_parquet("data/hourly.parquet", columns=["code", "at", "level"]).filter(pl.col("code").cast(pl.String) == code).drop_nulls("level").sort("at")
+    river = record(code)
     box, found = box_of(slug), []
     for year in range(max(2016, river["at"].min().year), datetime.now().year + 1) if river.height else []:
         for one in ask(SEARCH, {"collections": ["sentinel-2-l2a"], "bbox": box, "datetime": f"{year}-01-01T00:00:00Z/{year}-12-31T23:59:59Z", "limit": 500, "query": {"eo:cloud_cover": {"lt": 60}}, "fields": FIELDS})["features"]:
@@ -68,7 +68,7 @@ def photos(slug: str, code: str) -> pl.DataFrame:
     if not found:
         return pl.DataFrame()
     table = pl.DataFrame([f[:4] + (i,) for i, f in enumerate(found)], schema=["at", "cloud", "none", "id", "item"], orient="row").with_columns(pl.col("none").cast(pl.Float64)).sort("none").unique(pl.col("at").dt.date(), keep="first").sort("at")
-    level = pl.col("level").cast(pl.Float64)
+    level = pl.col("level")
     river = river.select("at", level, held=level.rolling_min_by("at", f"{HOURS}h"), before=level.rolling_max_by("at", f"{REST}d"))
     # Many of these gauges were read by a person at 7:00 and at 17:00: the level of the photo is between the two.
     table = table.join_asof(river.with_columns(last=pl.col("at")), on="at", strategy="backward").join_asof(river.select("at", next="at", then="level"), on="at", strategy="forward")

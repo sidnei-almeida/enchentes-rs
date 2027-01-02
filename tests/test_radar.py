@@ -45,3 +45,18 @@ def test_the_great_flood_that_was_checked_stays_as_the_terrain_says():
     learned = radar.learn(SLOPE, days(300, 300), NONE, 900)
     assert np.array_equal(learned <= 900, SLOPE <= 900)
     assert (learned[60] <= 600).sum() < (SLOPE[60] <= 600).sum() - 10
+
+
+def test_ground_never_seen_wet_is_spared():
+    patch = NONE.copy()
+    patch[50:70, 20:40] = True
+    seen = [(day, cm, held, wet & ~patch, dark) for day, cm, held, wet, dark in days(600, 600, 600)]
+    assert not (radar.learn(SLOPE, seen, NONE)[55:65, 25:35] <= 600).any()
+    assert (radar.spared(seen)[60, 30], radar.spared(seen[:2]).max()) == (625, -np.inf)
+    seen[0] = (*seen[0][:3], seen[0][3] | patch, NONE)  # once wet is enough to keep the water
+    assert radar.spared(seen)[60, 30] == -np.inf
+
+
+def test_two_pictures_of_one_flood_count_once():
+    seen = [(day, 600, 600, NONE, NONE) for day in ("2026-06-21", "2026-06-23", "2026-09-01")]
+    assert np.isneginf(radar.spared(seen)).all()
