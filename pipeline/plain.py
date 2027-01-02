@@ -223,7 +223,8 @@ def place(slug: str) -> tuple[str, dict]:
     below, shapes = shapely.Polygon(), {}
     for old in (LEVELS / slug).glob("*.json"):
         old.unlink()
-    for cm in [levels(slug)[0] - less for less in LOWER] + levels(slug):
+    lower = [levels(slug)[0] - less for less in LOWER]
+    for cm in lower + levels(slug):
         wet = wetted(fine, bare, cm, wide)
         found = shapely.make_valid(shapely.union_all([shape(g) for g, v in features.shapes(wet.astype("uint8"), mask=wet, transform=small) if v]))
         below = tidy(shapely.union(smooth(found, 14 * METRE), below))
@@ -256,7 +257,7 @@ def place(slug: str) -> tuple[str, dict]:
     marks = first(shapely.buffer([s for s, _ in spots], 15 * METRE)) if spots else np.zeros(0, int)
     write(folder / "services.json", [(s, facts | {"l": int(cm)}) for (s, facts), cm in zip(spots, marks)])
     print(f"{slug}: {len(shapes)} levels, {int((wet > 0).sum())} buildings reached, {sum(p.stat().st_size for p in folder.glob('*.json')) // 1000} kB", flush=True)
-    return slug, {"from": slug, "levels": list(shapes), "guess": True, "seen": floods if floods >= radar.ENOUGH and slug not in AS_IS else 0, "may": slug in EAST}
+    return slug, {"from": slug, "levels": list(shapes), "lower": lower, "guess": True, "seen": floods if floods >= radar.ENOUGH and slug not in AS_IS else 0, "may": slug in EAST}
 
 
 def as_drawn(slug: str) -> list:

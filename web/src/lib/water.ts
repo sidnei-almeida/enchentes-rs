@@ -4,7 +4,7 @@ import DEPTH from "./depth.json";
 /** All the water of the map, on a canvas of its own: the map itself is never drawn again for it.
  * From far the rivers are ribbons; in a town the water has the shape of the land and rises over it, coming from where the river comes. */
 
-type Fact = { box: number[]; base: number; top: number; size: number[]; metres: number };
+type Fact = { box: number[]; base: number; top: number; /** The lowest outline under the flood level, where there is one. */ low?: number; size: number[]; metres: number };
 export const FACTS = DEPTH as Record<string, Fact>;
 /** From this zoom on the water lies under the streets and the buildings; before it, over the land. */
 export const UNDER = 10.3;
@@ -177,8 +177,10 @@ this.budget = light ? 2.6e5 : 1.2e6;
       const part = (v: number | null) => (v === null ? 0 : Math.min(1, Math.max(0, (v - fact.base) / (fact.top - fact.base))));
       let held = this.pools.get(slug);
       if (!held) this.pools.set(slug, (held = { slug, level: 0, speed: 0, goal: 0, rest: null, touched: 0, past: new Float32Array(PAST), filled: false, next: 0, ahead: 0, fade: 0, gone: false, asked: false }));
-      const goal = rest === null && (cm === null || cm < fact.base) ? 0 : part(cm); if (goal !== held.goal || part(rest) !== held.rest) held.touched = performance.now();
-      held.goal = goal; held.rest = part(rest); held.gone = false; held.next = next === null ? 0 : part(next);
+      const goal = rest === null && (cm === null || cm < fact.base) ? 0 : part(cm); // Under the first outline the water goes back to its bed: what is there is only the way between the two.
+      const calm = rest !== null ? part(rest) : cm !== null && cm >= (fact.low ?? Infinity) ? null : 0;
+      if (goal !== held.goal || calm !== held.rest) held.touched = performance.now();
+      held.goal = goal; held.rest = calm; held.gone = false; held.next = next === null ? 0 : part(next);
     }
     this.wake();
   }

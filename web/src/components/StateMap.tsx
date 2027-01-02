@@ -215,11 +215,12 @@ export function StateMap({ pins: every, gauges, now, water, heat, chosen, lit, o
   }, [slug, ready, group]);
 
   const { cm, told, ran, ranTold, next, others } = water, wet = place && cm !== null ? waterAt(place, cm) : null, deep = place && cm !== null && wet ? waterAt(place, cm - 200) : null;
-  const still = ready && !flows, rest = wet ? Number(wet.split("/")[1]) : null;
+  // Under the first level of a flood the water stays at the very level of the river: the next outline would already be a flood.
+  const still = ready && !flows, early = !!place && cm !== null && cm < (drawnOf(place)?.levels[0] ?? 0), rest = wet && !early ? Number(wet.split("/")[1]) : null;
   useFile(map, ready, "ran", flows && next !== null ? null : ran); useFile(map, still, "flood", wet); useFile(map, still, "deep", deep); useFile(map, still, "now", (others.length < 9 && others.map((o) => `${o.slug}/${o.rest}`).join(" ")) || null);
   useEffect(() => { if (map.current && ready) for (const layer of STILL) map.current.setLayoutProperty(layer, "visibility", flows ? "none" : "visible"); }, [flows, ready]);
   const drawn = place && drawnOf(place) ? place.slug : null;
-  useEffect(() => { if (ready) moving.current?.show([...(drawn ? [{ slug: drawn, cm, rest, next }] : []), ...others]); }, [ready, flows, drawn, cm, rest, next, others]);
+  useEffect(() => { if (ready) moving.current?.show([...(drawn ? [{ slug: drawn, cm, rest, next: ran ? next : null }] : []), ...others]); }, [ready, flows, drawn, cm, rest, next, ran, others]);
   useEffect(() => {
     const m = map.current; if (!m || !ready) return;
     if (photo) file("state").then((all) => (map.current?.getSource("outside") as GeoJSONSource | undefined)?.setData(around(all.features.filter((f) => f.properties?.t === "state"))), () => {});
@@ -313,9 +314,10 @@ export function StateMap({ pins: every, gauges, now, water, heat, chosen, lit, o
       <div className="keys" data-cover>
         {heat && heat.of.length > 0 && <p>{heat.title}: {heat.low}<i className="depths heat" />{heat.high}</p>}
         {wet && <p><i className="water" />{told}{guess ? t(", estimada pelo relevo", ", estimated from the terrain") : ""}</p>}
+        {wet && early && place && <p>{t(`Antes da inundação o erro é maior. As casas só contam a partir de ${metres(place.flood)}.`, `Below the flood level the error is larger. Homes only count from ${metres(place.flood)} up.`)}</p>}
         {next !== null && ran && <p><i className="coming" />{ranTold}</p>}
         {next === null && ran && <p><i className="sight" />{ranTold}</p>}
-        {wet && <p>{t("Água na construção: rasa", "Water at the building: shallow")}<i className="depths" style={{ background: `linear-gradient(90deg, ${DEPTHS.map(([cm, c]) => `${c} ${cm / 6}%`).join(", ")})` }} />{t("6 m ou mais", "6 m or more")}{next !== null && ran && <><i className="hit may" />{t("que a previsão alcança", "within the forecast")}</>}</p>}
+        {wet && !early && <p>{t("Água na construção: rasa", "Water at the building: shallow")}<i className="depths" style={{ background: `linear-gradient(90deg, ${DEPTHS.map(([cm, c]) => `${c} ${cm / 6}%`).join(", ")})` }} />{t("6 m ou mais", "6 m or more")}{next !== null && ran && <><i className="hit may" />{t("que a previsão alcança", "within the forecast")}</>}</p>}
         {place && isWalled(place) && (wet || ran) && <p>{t("Os diques não entram na conta: atrás deles, é a água que viria se falhassem.", "The levees are not counted: behind them is the water that would come if they failed.")}</p>}
         {!place && rivers && gauges.length > 0 && <p><s><Icon name="rising" /></s>{t("Régua subindo", "Gauge rising")}<s><Icon name="falling" /></s>{t("baixando", "falling")}<s className="rare"><Icon name="rising" /></s>{t("muito acima do comum", "far above the usual level")}</p>}
         {photo && <p>{t(`Foto de satélite de ${YEAR}, com o rio normal: não é de agora.`, `Satellite photo from ${YEAR}, with the river at its usual level: this is not now.`)}</p>}

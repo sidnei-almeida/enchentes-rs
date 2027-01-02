@@ -75,7 +75,9 @@ def arrival(red: np.ndarray, own: list, frame, inside) -> np.ndarray:
     return np.clip((when - when.min()) / (np.percentile(when[low], 99) - when.min()), 0, 1) * 255
 
 
-def place(slug: str, source: str, levels: list[int]) -> tuple[str, dict]:
+def place(slug: str, source: str, levels: list[int], lower: list[int]) -> tuple[str, dict]:
+    """`lower` has the outlines under the flood level, where the terrain and the satellites say which land is the first to get wet.
+    A study has none: there the picture only goes from the bed to its first outline, and the screen does not stop on the way."""
     spot = SPOTS[slug]
     box = wide_box_of(slug)
     metres = (box[2] - box[0]) * 111_320 * np.cos(np.radians(spot["lat"])) / WIDE
@@ -91,8 +93,6 @@ def place(slug: str, source: str, levels: list[int]) -> tuple[str, dict]:
     banks = gaussian_filter(banks.reshape(size[0], 4, size[1], 4).mean((1, 3)).astype("float32"), 0.6)
     base, top = levels[0] - UNDER, levels[-1]
     level, below, low = np.full(size, np.nan, "float32"), bed, base
-    # Under the flood level too, where the terrain and the satellites say which land is the first to get wet.
-    lower = sorted(cm for path in (LEVELS / source).glob("*.json") if path.stem.isdigit() and base < (cm := int(path.stem)) < levels[0])
     for cm in lower + levels:
         wet = paint(parts(LEVELS / source / f"{cm}.json")) | below
         ring = wet & ~below
@@ -137,9 +137,9 @@ def place(slug: str, source: str, levels: list[int]) -> tuple[str, dict]:
     path = OUT / slug / "depth.webp"
     Image.fromarray(picture).save(path, lossless=True, quality=70, method=4)
     Image.fromarray(arrival(np.round(red), [one for one, weight in lines if weight == 1], frame, inside).astype("uint8")).save(OUT / slug / "arrive.webp", quality=95, method=6)
-    shores(slug, picture[..., 0], frame, base, levels)
+    shores(slug, picture[..., 0], frame, base, lower + levels)
     print(f"{slug}: {size[1]} x {size[0]}, {metres:.0f} m a spot, {path.stat().st_size // 1000} kB", flush=True)
-    return slug, {"box": [round(v, 5) for v in box], "base": base, "top": top, "size": [size[1], size[0]], "metres": round(metres, 2)}
+    return slug, {"box": [round(v, 5) for v in box], "base": base, "top": top, "size": [size[1], size[0]], "metres": round(metres, 2)} | ({"low": lower[0]} if lower else {})
 
 
 def shores(slug: str, red: np.ndarray, frame, base: int, levels: list[int]) -> None:
@@ -183,7 +183,7 @@ def further(slug: str, level: np.ndarray, below: np.ndarray, bed: np.ndarray, le
 
 def main(only: list[str]) -> None:
     drawn = json.loads(Path("web/src/lib/drawn.json").read_text())
-    jobs = [(slug, d["from"], d["levels"]) for slug, d in drawn.items() if not only or slug in only]
+    jobs = [(slug, d["from"], d["levels"], d.get("lower", [])) for slug, d in drawn.items() if not only or slug in only]
     with ProcessPoolExecutor(8, mp_context=get_context("spawn")) as pool:
         found = dict(pool.map(place, *zip(*jobs)))
     known = json.loads(FACTS.read_text()) if FACTS.exists() else {}

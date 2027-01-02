@@ -36,3 +36,12 @@ def test_nobody_is_named() -> None:
         for f in json.loads((WEB / f"public/map/{slug}/services.json").read_text())["features"]:
             name = f["properties"]["n"].upper()
             assert not any(word in name for word in ("CONSULTORIO", "CONSULTÓRIO", "ADVOCACIA", "ADVOGAD", "RESIDENCIA DE ", "CASA DE LUZ")), name
+
+
+@pytest.mark.parametrize("slug", sorted(DRAWN))
+def test_the_screen_knows_where_the_water_under_the_flood_level_begins(slug: str) -> None:
+    lower, levels, facts = DRAWN[slug].get("lower", []), DRAWN[slug]["levels"], DEPTH[slug]
+    assert facts.get("low") == (lower[0] if lower else None)  # without it that water is made up, and is not drawn
+    assert [*lower, *levels] == sorted({*lower, *levels}) and all(facts["base"] < cm for cm in lower)
+    for cm in (*lower, *levels):
+        assert (WEB / f"public/map/{slug}/{cm}.json").exists()
